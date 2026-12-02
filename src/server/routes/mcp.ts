@@ -180,6 +180,23 @@ export function mcpRoutes<Env>(
     return headers;
   };
 
+  /**
+   * Every origin this deployment answers on, for `upload_asset`'s `url` screen
+   * (`mcp/bytes.ts`): the request's own, and with `sites` the admin origin plus every
+   * site's live hosts and preview origin. Read only after the caller is authorised.
+   */
+  const ownOrigins = async (c: Context<FolioEnv<Env>>): Promise<string[]> => {
+    const own = [new URL(c.req.url).origin];
+    if (rt.sites) {
+      own.push(rt.sites.admin);
+      for (const site of (await rt.sites.registry(c.env)).sites) {
+        own.push(...site.hosts);
+        if (site.preview) own.push(site.preview);
+      }
+    }
+    return own;
+  };
+
   const dispatch = async (
     c: Context<FolioEnv<Env>>,
     tool: RoutedTool,
@@ -245,6 +262,10 @@ export function mcpRoutes<Env>(
       headers.set("content-type", "application/json");
       body = JSON.stringify(payload);
     } else if (tool.body === "bytes") {
+      // The caller is judged **before** any byte is read or fetched: the route below
+      // would refuse an anonymous or under-scoped caller, but only after `url` had made
+      // the Worker an open fetch proxy (spec 48 Implementation notes, finding 1).
+      ensureAccess(rt, c.var.actor, tool.need);
       // `data` or `url`, never both and never neither (spec 48 decisions 10 and 11); the
       // bytes then travel as the body of the same `POST /api/v1/assets` either way.
       const hasData = args.data !== undefined && args.data !== null;
@@ -257,7 +278,7 @@ export function mcpRoutes<Env>(
       }
       body = hasData
         ? decodeInline(args.data)
-        : await fetchUploadUrl(args.url, { self: new URL(c.req.url).origin });
+        : await fetchUploadUrl(args.url, { self: await ownOrigins(c) });
     }
 
     return app.fetch(

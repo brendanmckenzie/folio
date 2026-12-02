@@ -1126,6 +1126,50 @@ describe("the sub-request the table builds", () => {
     }
   });
 
+  it("fetches nothing for a caller who may not write assets: anonymous, content:read, viewer", async () => {
+    const stub = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+    vi.stubGlobal("fetch", stub);
+    try {
+      const args = { filename: "x.png", url: "https://images.example/a.png" };
+      for (const headers of [
+        undefined,
+        await tokenFor("content:read"),
+        await cookieFor("viewer"),
+      ]) {
+        const answer = await callTool("upload_asset", args, headers);
+        expect(answer.error).toBeDefined();
+        expect(answer.error?.message).not.toMatch(/^url /);
+      }
+      expect(stub).not.toHaveBeenCalled();
+      // The same call from a writer does reach the fetch, so the zero above is the gate's.
+      await callTool("upload_asset", args, await tokenFor("assets:write"));
+      expect(stub).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses the request host's whole domain and a trailing-dot spelling, fetching nothing", async () => {
+    const stub = vi.fn(async () => new Response(new Uint8Array([1]), { status: 200 }));
+    vi.stubGlobal("fetch", stub);
+    try {
+      const token = await tokenFor("assets:write");
+      for (const url of [
+        "https://mcp.test/asset/x",
+        "https://mcp.test./asset/x",
+        "https://internal.mcp.test/x",
+        "https://MCP.TEST/x",
+      ]) {
+        const answer = await callTool("upload_asset", { filename: "x.png", url }, token);
+        expect([url, answer.error?.code]).toEqual([url, -32602]);
+        expect(answer.error?.message).toContain("this deployment");
+      }
+      expect(stub).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("refuses a url that redirects to an internal address, naming it", async () => {
     const stub = vi.fn(
       async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/x" } }),
@@ -1185,7 +1229,7 @@ describe("create_upload", () => {
     expect(ticket.method).toBe("PUT");
     expect(ticket.maxBytes).toBe(20 * 1024 * 1024);
     expect(Date.parse(ticket.expiresAt)).toBeGreaterThan(Date.now());
-    expect(ticket.curl).toBe(`curl -sS --fail-with-body -T 'it'\\''s hero.png' '${ticket.url}'`);
+    expect(ticket.curl).toBe(`curl -g -sS --fail-with-body -T 'it'\\''s hero.png' '${ticket.url}'`);
     // Only the hash is stored, and the PUT carries no credential at all.
     expect(await tickets()).toBe(1);
 

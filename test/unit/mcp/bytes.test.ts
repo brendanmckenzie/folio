@@ -6,6 +6,7 @@ import {
   MAX_INLINE_BASE64,
   MAX_INLINE_BYTES,
   refusedUrl,
+  registrableDomain,
   URL_FETCH_TIMEOUT_MS,
 } from "../../../src/server/mcp/bytes";
 import { INVALID_PARAMS, RpcFault } from "../../../src/server/mcp/rpc";
@@ -95,10 +96,40 @@ describe("refusedUrl", () => {
     ["https://printer.home.arpa/a.png", /not a public name/],
     ["https://intranet/a.png", /not a public name/],
     ["https://cms.example/asset/x", /this deployment/],
+    ["https://cms.example./asset/x", /this deployment/],
+    ["https://CMS.Example/asset/x", /this deployment/],
+    ["https://other.cms.example/x", /shares its domain/],
   ])("%s", (u, expected) => {
     const reason = refused(u);
     if (expected === null) expect(reason).toBeNull();
     else expect(reason).toMatch(expected);
+  });
+});
+
+describe("refusedUrl against every own origin", () => {
+  const own = ["https://cms.example", "https://alpha.example", "https://preview.beta.co.uk"];
+  const refused = (u: string) => refusedUrl(new URL(u), own);
+
+  it.each([
+    ["https://alpha.example/x", true],
+    ["https://assets.alpha.example/x", true],
+    ["https://preview.beta.co.uk/x", true],
+    ["https://www.beta.co.uk/x", true],
+    ["https://beta.co.uk./x", true],
+    ["https://other.co.uk/x", false],
+    ["https://images.example/x", false],
+    ["https://cms.example.evil.test/x", false],
+  ])("%s", (u, isRefused) => {
+    expect(refused(u) !== null).toBe(isRefused);
+  });
+
+  it("treats a tenant suffix as the registry it is, and fails closed on one it does not know", () => {
+    expect(registrableDomain("a.b.example.com")).toBe("example.com");
+    expect(registrableDomain("site.acct.workers.dev")).toBe("acct.workers.dev");
+    expect(registrableDomain("www.example.co.uk")).toBe("example.co.uk");
+    // `com.au` is not on the list: the domain is `com.au`, which refuses more, not less.
+    expect(registrableDomain("www.example.com.au")).toBe("example.com.au");
+    expect(registrableDomain("EXAMPLE.com.")).toBe("example.com");
   });
 });
 

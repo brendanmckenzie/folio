@@ -1055,12 +1055,24 @@ export function contentTypeHeader(raw: string | undefined): string {
  * thing it exists to prevent. It stays as the backstop for a chunked body, which
  * arrives with no `content-length` to read here.
  */
+/**
+ * A byte limit as a person reads it: `20MB` for the library's cap, `500KB` or `488.3KB` and
+ * `800 bytes` for a smaller one. Flooring to whole megabytes said "0MB" for any limit under
+ * one, which `create_upload`'s `size` makes reachable.
+ */
+export function formatLimit(bytes: number): string {
+  const trim = (n: number) => String(Math.round(n * 10) / 10);
+  if (bytes >= 1024 * 1024) return `${trim(bytes / 1024 / 1024)}MB`;
+  if (bytes >= 1024) return `${trim(bytes / 1024)}KB`;
+  return `${bytes} bytes`;
+}
+
 export function contentLengthHeader(raw: string | undefined, max: number): void {
   const declared = Number(raw);
   if (Number.isFinite(declared) && declared > max) {
     // Worded exactly as assets.ts's post-read check, so which of the two
     // refused a request is not something a client can tell apart.
-    throw new FolioError("too_large", `File is larger than ${Math.floor(max / 1024 / 1024)}MB`);
+    throw new FolioError("too_large", `File is larger than ${formatLimit(max)}`);
   }
 }
 

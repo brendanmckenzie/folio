@@ -1,6 +1,6 @@
 import { createExecutionContext, env } from "cloudflare:test";
 import { Hono } from "hono";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { defineBlock, multilink, text } from "../../src/core";
 import type { Doc, Json } from "../../src/core/doc";
 import { EMPTY_REGISTRY, type Registry } from "../../src/core/sites";
@@ -1300,6 +1300,53 @@ describe("MCP is scoped", () => {
     expect(await ticketCount()).toBe(1);
   });
 
+  describe("upload_asset's url", () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const fetched = () => {
+      const stub = vi.fn(async () => new Response(PNG_BYTES, { status: 200 }));
+      vi.stubGlobal("fetch", stub);
+      return stub;
+    };
+    const args = { filename: "x.png", url: "https://images.example/a.png" };
+
+    it("is fetched for nobody who may not write assets here: zero outbound fetches", async () => {
+      const stub = fetched();
+      const noRole = await person("bravo-only@example.com", { bravo: "editor" });
+      const viewer = await person("alpha-viewer@example.com", { alpha: "viewer" });
+      for (const [prefix, who] of [
+        ["/~alpha", {}], // no credential at all
+        ["/~alpha", tNorth], // a token without assets:write
+        ["/~alpha", noRole], // a person with no role on this scope
+        ["/~alpha", viewer], // a role that cannot write assets
+        ["/~bravo", tAlpha], // a token bound to another scope
+        ["/~bravo", U], // a person whose role is on another scope
+      ] as const) {
+        const res = await mcp(prefix, who, "upload_asset", args);
+        expect(res.text).not.toContain('"asset"');
+      }
+      expect(stub).not.toHaveBeenCalled();
+    });
+
+    it("refuses every host of the deployment, with a trailing dot too, without fetching", async () => {
+      const stub = fetched();
+      for (const url of [
+        "https://cms.example/asset/x", // the request's own host
+        "https://staff.cms.example/x", // same registrable domain
+        "https://alpha.example/x", // a site's live host
+        "https://alpha.example./x", // ... with a trailing dot
+        "https://www.bravo.example/x", // another site's domain
+        "https://preview.alpha.example/x", // a preview origin
+      ]) {
+        const res = await mcp("/~alpha", U, "upload_asset", { filename: "x.png", url });
+        expect([url, res.text.includes("shares its domain")]).toEqual([url, true]);
+      }
+      expect(stub).not.toHaveBeenCalled();
+      // A genuinely foreign host is fetched, so the refusals above are the screen's.
+      await mcp("/~alpha", U, "upload_asset", args);
+      expect(stub).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("dispatches its tools on the request's scope", async () => {
     const own = await mcp("/~alpha", U, "get_document", { id: "sty_sp_alpha" });
     expect(own.text).toContain("sty_sp_alpha");
@@ -1484,6 +1531,37 @@ describe("an upload ticket is scoped in SQL (spec 48)", () => {
     const res = await put(`/~bravo/upload/${secret}`);
     expect(res.status).toBe(403);
     expect((await errorOf(res)).message).toMatch(/'bravo'/);
+    expect(await ticketRows()).toBe(1);
+  });
+
+  it("judges a person on their role at the ticket's own site, as it stands at the PUT", async () => {
+    const hold = async (email: string, grants: Grants) => {
+      await env.DB.prepare("delete from upload_tickets").run();
+      const user = await createUser(env.DB, { email, grants });
+      const session = await createSession(env.DB, user.id);
+      const { secret } = await mintUploadTicket(env.DB, { sessionId: session.id }, "alpha", {
+        filename: "person.png",
+        access: null,
+        size: null,
+      });
+      return { user, secret };
+    };
+
+    // Control: an editor on alpha, and no `*` grant at all, is admitted.
+    const kept = await hold("tk-kept@example.com", { alpha: "editor" });
+    expect((await put(`/~alpha/upload/${kept.secret}`)).status).toBe(201);
+
+    // The role is lowered after the URL was minted: the same person is now refused, and the
+    // ticket is left unspent. Their `*` grant (none) never changed, so only the site-scoped
+    // read can see it.
+    const lowered = await hold("tk-lowered@example.com", { alpha: "editor" });
+    await env.DB.prepare(
+      "update site_roles set role = 'viewer' where user_id = ? and scope_id = 'alpha'",
+    )
+      .bind(lowered.user.id)
+      .run();
+    const refused = await put(`/~alpha/upload/${lowered.secret}`);
+    expect([refused.status, (await errorOf(refused)).code]).toEqual([403, "forbidden"]);
     expect(await ticketRows()).toBe(1);
   });
 

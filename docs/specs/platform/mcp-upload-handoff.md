@@ -3,7 +3,7 @@
 > **Group:** platform
 > **Build order:** 48
 > **Size:** M
-> **Status:** draft
+> **Status:** done
 > **Wire version:** none. `PROTOCOL_VERSION` stays at 5; no socket or postMessage frame changes
 > **Migration:** `0020_upload_tickets.sql` (one additive table, applied before the Worker is deployed)
 > **Release:** v1.9.0 (minor, because it carries a migration; decision 12)
@@ -321,8 +321,9 @@ MAX_UPLOAD_BYTES)`; the bytes then go to `POST /api/v1/assets` through `dispatch
 username or password; an explicit port other than the scheme's default; any IP literal, v4 or v6
 (the platform refuses them anyway, per Ground truth's Platform entry, so refusing them here gives a
 clear message and holds under `wrangler dev` too); `localhost` and any name ending `.localhost`,
-`.local`, `.internal` or `.home.arpa`; a single-label host; and the deployment's own origin (a
-Worker fetching its own route does not reach itself, and the file is already in the library).
+`.local`, `.internal` or `.home.arpa`; a single-label host; and the deployment's own hosts and
+domain (a Worker fetching its own route does not reach itself, the file is already in the library, and
+Implementation notes records the widened rule).
 **Rejected: `POST /api/v1/assets?url=`.** That makes a server-side fetch a v1 contract for every
 token holder's script, widening the fetch surface beyond agents and promising it forever.
 **Rejected: resolving hostnames to check their addresses.** workerd has no resolver; a DNS-over-HTTPS
@@ -337,7 +338,7 @@ keys (`CLAUDE.md`, the licence table); neither changes. MCP tool arguments are d
 session and are not in that row, so capping `data` is a sanctioned behaviour change, recorded in
 `CHANGELOG.md` under "Changed" with "Breaking changes: none". The migration is additive and listed in
 the ledger with `apply: before-deploy` and rollback class `safe`.
-**Rejected: a patch (v1.9.0).** It would need the CHANGELOG promise reworded to let a patch carry a
+**Rejected: a patch (v1.8.7).** It would need the CHANGELOG promise reworded to let a patch carry a
 migration, to save a version number.
 
 ### 13. `mcp: false` removes the upload route too
@@ -845,8 +846,7 @@ ten minutes anyway. Nothing stored changes shape, so the ledger's `safe` holds.
 
 ## Implementation notes
 
-Phases 1 to 4b are built (2026-12-02); phase 5 (documents and release bookkeeping) is not. Where the
-plan was wrong or silent:
+All five phases are built (2026-12-02), and v1.9.0 awaits its tag. Where the plan was wrong or silent:
 
 - **No `assetAccessChanged` hook fires for any upload, so decision 4's attribution is not observable
   from a response.** `ingestUpload` is the old route body verbatim, and that body never passed a
@@ -863,15 +863,47 @@ plan was wrong or silent:
   has to be testable with fake timers, and `AbortSignal.timeout` is not driven by them. It races
   every hop and the body read, so the behaviour in decision 11 is unchanged, and a stub fetch that
   ignores its signal still times out.
-- **A `size`-limited body over `size` is `413` with `readCappedBody`'s wording** (`File is larger
-  than 0MB` for a file under 1 MB), because the body limit is `size` (route table, step 10) and the
-  message floors megabytes. The status is as specified; the wording is cosmetic and was left.
+- **A `size`-limited body over `size` is `413`, and its message is the ticket's.** The body limit is `size`
+  (route table, step 10), and `readCappedBody` floored megabytes, so a file under 1 MB read "larger than 0MB".
+  `formatLimit` (`validate.ts`) now words every cap as `20MB`, `488.3KB` or `10 bytes` (the three call sites share
+  it), and `ingestUpload` rethrows a `too_large` on a ticket that carried a `size` as "The file is longer than the N
+  bytes create_upload was told."
 - **`parseAccess` joined `asset-write.ts`** (`accessQuery` is now `parseAccess` over the query
   value) so the PUT parses a ticket's stored text through the one refusal, including the
   `unsupported` for a scope that does not gate files.
-- **Release bookkeeping the suite forced before phase 5:** `upgrade-ledger.json` gains
-  `migrations["0020_upload_tickets.sql"] = { release: "1.9.0", apply: "before-deploy" }` and a
-  `1.9.0` release with `rollback: "safe"`, `migrations: ["0020_upload_tickets.sql"]` and no `date`
-  or headings (`ledger.test.ts` lets the release in progress lack a CHANGELOG section and a date);
-  `UPGRADING.md` gains the `0020` schema-ledger row. The "have landed ... next free number is
-  `0020`" sentence below the table is left for phase 5.
+- **Release bookkeeping** landed with phase 5: `upgrade-ledger.json`'s 1.9.0 entry carries its date and heading, the
+  `UPGRADING.md` entry and `CHANGELOG.md` section name `0020`, and the "have landed" sentence and `CLAUDE.md` count
+  `0020` with `0021` next free.
+
+### Findings of the adversarial review, and what was decided
+
+- **`url` was fetched before any authorization (high).** `upload_asset` is not `narrowed`, and its only gate was the
+  `POST /api/v1/assets` route the dispatch calls *after* `fetchUploadUrl` had built the body. Any caller, anonymous
+  included, could make the Worker fetch a public URL (three redirects, 15 seconds, 20 MB buffered) and read the status
+  and `Location` back from the refusal. **Decision: `dispatch`'s `bytes` branch calls `ensureAccess(rt, c.var.actor,
+  tool.need)` before `decodeInline` or `fetchUploadUrl`**, and the own-origin list (a registry read) is built only
+  after it. `c.var.actor` is already the scoped actor `withActor` made for the request's site, so a wrong-scope token
+  or a person with no role there is refused by the same `scopedActor` the route uses. Rejected: marking `upload_asset`
+  `narrowed`, which would take it out of "the route is the only gate" for a tool whose other mode (`data`) needs
+  nothing more, and change the narrowed-list tests for one argument. Pinned by workers tests that count outbound
+  fetches and assert zero for an anonymous call, a `content:read` token and a viewer on one site, and for a person with
+  no role, a viewer, a token without the scope and a token or person on another scope on multi-site.
+- **The own-origin screen covered only the request's exact host (medium).** A Worker's `fetch` to another hostname in
+  its own Cloudflare zone is sent to that zone's origin and skips the edge's Access and WAF rules, so a holder of an
+  `assets:write` token could store a file from a protected sibling host. **Decision 11's screen now refuses a host
+  equal to, or sharing a registrable domain with, any of: the request's origin, `sites.admin`, and every registry
+  site's live hosts and preview origin.** The registrable domain is a heuristic, not the public suffix list: the last
+  two labels, or three under a country-code registry (`co.uk`, `com.au` style second levels from a short list) or a
+  shared tenant suffix (`workers.dev`, `pages.dev`, `github.io`, `vercel.app`). It **fails closed**: a suffix it does
+  not know yields a shorter domain, which matches more hosts and so refuses more, never fewer. Host comparison
+  lowercases and strips a trailing dot and a port first, which also closes the `admin.example.com.` bypass (low).
+  Rejected: shipping and bundling the public suffix list (a large table for a screen the spec already calls
+  best-effort, and one that needs refreshing); requiring `global_fetch_strictly_public` (it is the right setting and
+  the docs may recommend it, but it is a host's `wrangler` flag, which Folio cannot check or set, so the screen must
+  hold without it); refusing only the exact origins (it leaves the sibling-host case open).
+- **The minted `curl` failed for `[` and `{` in a filename (low).** The command is now `curl -g -sS
+  --fail-with-body -T <file> <url>`, with `./` put in front of a name that begins with `-`.
+- **A refused over-long chunked body read "larger than 0MB" (low):** see the `413` note above.
+- **No test covered a person whose site role is lowered after minting (low).** `scope-partition.test.ts` now mints for
+  a person with an editor role on one site, lowers it to viewer, and expects `403` with the ticket unspent; removing
+  the `scopedActor` call from the route turns it red.

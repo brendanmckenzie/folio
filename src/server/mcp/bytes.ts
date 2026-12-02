@@ -56,10 +56,52 @@ export function decodeInline(value: unknown): ArrayBuffer {
 const PRIVATE_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa"];
 
 /**
- * Why `url` may not be fetched, or null when it may. `self` is the deployment's own
- * origin. Pure: the reason is a sentence that begins `url`, ready to be a message.
+ * Second-level labels under a country code that are registries, not owners (`co.uk`). A
+ * short list rather than the public suffix list: the heuristic below fails closed, so a
+ * suffix missing here widens the refusal to the whole suffix and never narrows it.
  */
-export function refusedUrl(url: URL, self: string): string | null {
+const SECOND_LEVEL = new Set(["co", "com", "org", "net", "gov", "edu", "ac", "ne", "or", "go"]);
+/** Shared hosting suffixes where every tenant is a different owner. */
+const TENANT_SUFFIXES = new Set(["workers.dev", "pages.dev", "github.io", "vercel.app"]);
+
+/** A host as compared: lowercased, no port, no trailing dot. */
+function normalHost(host: string): string {
+  return host.toLowerCase().replace(/:\d+$/, "").replace(/\.+$/, "");
+}
+
+/**
+ * The registrable domain of `host` by heuristic: its last two labels, or three under a
+ * country-code registry (`example.co.uk`) or a tenant suffix (`site.workers.dev`).
+ * **Fails closed**: a suffix the heuristic does not know gives a shorter domain, which
+ * matches more hosts and so refuses more, never fewer.
+ */
+export function registrableDomain(host: string): string {
+  const labels = normalHost(host).split(".");
+  if (labels.length <= 2) return labels.join(".");
+  const last2 = labels.slice(-2).join(".");
+  const cc =
+    labels[labels.length - 1]!.length === 2 && SECOND_LEVEL.has(labels[labels.length - 2]!);
+  return labels.slice(cc || TENANT_SUFFIXES.has(last2) ? -3 : -2).join(".");
+}
+
+/** The host of an origin or a bare host, normalised; null when it is neither. */
+function hostOf(origin: string): string | null {
+  try {
+    return normalHost(new URL(origin.includes("://") ? origin : `https://${origin}`).hostname);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why `url` may not be fetched, or null when it may. `own` is every origin or host the
+ * deployment answers on: the request's, the admin's, each site's hosts and preview origin.
+ * A host is refused when it is one of them **or shares a registrable domain with one**,
+ * because a Worker's `fetch` to another hostname in its own zone goes to that zone's origin
+ * and skips the edge's Access and WAF rules (spec 48 Implementation notes). Pure: the
+ * reason is a sentence that begins `url`, ready to be a message.
+ */
+export function refusedUrl(url: URL, own: string | readonly string[]): string | null {
   if (url.protocol !== "http:" && url.protocol !== "https:") return "url must be http or https";
   if (url.username !== "" || url.password !== "") {
     return "url may not carry a username or password";
@@ -67,14 +109,18 @@ export function refusedUrl(url: URL, self: string): string | null {
   // `URL` drops a scheme's own port, so any port left is a non-default one.
   if (url.port !== "")
     return "url may not name a port; only the standard http and https ports are used";
-  const host = url.hostname.replace(/\.$/, "").toLowerCase();
+  const host = normalHost(url.hostname);
   const notPublic = `url's host '${url.hostname}' is not a public name`;
   // `URL` normalises `0x7f.1` and `2130706433` to dotted form, and brackets any IPv6.
   if (host.startsWith("[") || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return notPublic;
   if (host === "localhost" || PRIVATE_SUFFIXES.some((s) => host.endsWith(s))) return notPublic;
   if (!host.includes(".")) return notPublic;
-  if (new URL(self).host.toLowerCase() === url.host.toLowerCase()) {
-    return `url's host '${url.hostname}' is this deployment; reference the existing asset or use create_upload`;
+  const domain = registrableDomain(host);
+  for (const origin of typeof own === "string" ? [own] : own) {
+    const theirs = hostOf(origin);
+    if (theirs !== null && (theirs === host || registrableDomain(theirs) === domain)) {
+      return `url's host '${url.hostname}' is this deployment or shares its domain; reference the existing asset or use create_upload`;
+    }
   }
   return null;
 }
@@ -91,7 +137,7 @@ class Deadline extends Error {}
  */
 export async function fetchUploadUrl(
   raw: unknown,
-  opts: { self: string; fetch?: typeof fetch },
+  opts: { self: string | readonly string[]; fetch?: typeof fetch },
 ): Promise<ArrayBuffer> {
   const doFetch = opts.fetch ?? globalThis.fetch;
   if (typeof raw !== "string") throw new FolioError("bad_request", "url must be a string");

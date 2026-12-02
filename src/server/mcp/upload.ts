@@ -96,12 +96,14 @@ export async function createUpload(
   // brand reach the PUT through the ordinary `handle()` -> `withScope` path (decision 3).
   const scoped = rt.sites && ctx.scope !== null ? `/~${ctx.scope}` : "";
   const url = `${ctx.origin}${rt.base}${scoped}/upload/${secret}`;
+  // `-g` stops curl globbing `[` and `{` in the name; a leading `-` would be read as an option.
+  const local = filename.startsWith("-") ? `./${filename}` : filename;
   const answer = {
     url,
     method: "PUT",
     expiresAt: new Date(expiresAt).toISOString(),
     maxBytes: size ?? MAX_UPLOAD_BYTES,
-    curl: `curl -sS --fail-with-body -T ${shellQuote(filename)} ${shellQuote(url)}`,
+    curl: `curl -g -sS --fail-with-body -T ${shellQuote(local)} ${shellQuote(url)}`,
   };
   return { content: [{ type: "text", text: JSON.stringify(answer) }] };
 }

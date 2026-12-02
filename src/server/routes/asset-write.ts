@@ -125,7 +125,20 @@ export async function ingestUpload<Env>(
   const { db, media, images } = c.var.bindings();
   if (!media) throw new FolioError("unsupported", "No media bucket is configured");
   try {
-    const bytes = await readCappedBody(c.req.raw.body, input.max);
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await readCappedBody(c.req.raw.body, input.max);
+    } catch (e) {
+      // A body with no `Content-Length` that outruns the ticket's own size: say so in the
+      // ticket's terms, not as "larger than 0MB".
+      if (e instanceof FolioError && e.code === "too_large" && input.size != null) {
+        throw new FolioError(
+          "too_large",
+          `The file is longer than the ${input.size} bytes create_upload was told.`,
+        );
+      }
+      throw e;
+    }
     if (input.size != null && bytes.byteLength !== input.size) {
       throw new FolioError(
         "bad_request",

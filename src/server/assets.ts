@@ -17,7 +17,12 @@ import type { AssetValue } from "../core/values";
 import type { AssetTransform } from "../core/resolve";
 import { FolioError } from "./errors";
 import { LIKE_ESCAPE, likePattern } from "./like";
-import { DOWNLOAD_CONTENT_TYPE, isInlineContentType, SERVED_CONTENT_TYPES } from "./validate";
+import {
+  DOWNLOAD_CONTENT_TYPE,
+  formatLimit,
+  isInlineContentType,
+  SERVED_CONTENT_TYPES,
+} from "./validate";
 import { type AssetFilter, type AssetSort, DEFAULT_ASSET_SORT } from "../core/assets";
 import { folderSiteOf, subtreeWhere } from "./asset-folders";
 import { MAX_TAG_FILTER, setAssetTags } from "./asset-tags";
@@ -630,7 +635,7 @@ export async function readCappedBody(
       total += value.byteLength;
       if (total > max) {
         await reader.cancel();
-        throw new FolioError("too_large", `File is larger than ${Math.floor(max / 1024 / 1024)}MB`);
+        throw new FolioError("too_large", `File is larger than ${formatLimit(max)}`);
       }
       chunks.push(value);
     }

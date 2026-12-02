@@ -8,6 +8,7 @@ import { createSession, revokeUserSessions } from "../../src/server/auth/session
 import { createToken, revokeToken } from "../../src/server/auth/tokens";
 import { createUser } from "../../src/server/auth/users";
 import type { AssetAccessChangedHookPayload } from "../../src/server/hooks";
+import { formatLimit } from "../../src/server/validate";
 import { mintUploadTicket } from "../../src/server/upload-tickets";
 
 /**
@@ -284,9 +285,19 @@ describe("the route's error table", () => {
       }),
       duplex: "half",
     } as RequestInit);
-    expect([res.status, (await errorOf(res)).code]).toEqual([413, "too_large"]);
+    const error = await errorOf(res);
+    expect([res.status, error.code]).toEqual([413, "too_large"]);
+    // In the ticket's terms, not "larger than 0MB".
+    expect(error.message).toBe("The file is longer than the 10 bytes create_upload was told.");
     expect(await rows("upload_tickets")).toBe(0);
     expect(await rows("assets")).toBe(0);
+  });
+
+  it("10: a body over a small cap with no ticket size names a readable limit", async () => {
+    expect(formatLimit(20 * 1024 * 1024)).toBe("20MB");
+    expect(formatLimit(500_000)).toBe("488.3KB");
+    expect(formatLimit(2048)).toBe("2KB");
+    expect(formatLimit(10)).toBe("10 bytes");
   });
 
   it("10: a chunked body shorter than size is 400 after the claim", async () => {
