@@ -359,6 +359,29 @@ describe("the v1 route list", () => {
     "PUT /documents/:id/content",
   ];
 
+  /**
+   * `PUT {base}/upload/:ticket` (spec 48 decision 3) is on the bare mount beside `/mcp`, not
+   * under `/api` and not versioned: nothing a script constructs, so no promise. `SINGLE`
+   * below staying as it is the proof; these are the other half.
+   */
+  it("answers the upload route off /api, and only to a PUT", async () => {
+    for (const path of ["/folio/api/upload/x", "/folio/api/v1/upload/x"]) {
+      const res = await SELF.fetch(`${ORIGIN}${path}`, { method: "PUT", body: "x" });
+      expect([path, res.status, res.headers.get("content-type")]).toEqual([
+        path,
+        404,
+        expect.stringContaining("application/json"),
+      ]);
+    }
+    const get = await SELF.fetch(`${ORIGIN}/folio/upload/x`);
+    expect(get.status).toBe(405);
+    expect(get.headers.get("allow")).toBe("PUT");
+    expect(await get.text()).toBe("");
+    const preflight = await SELF.fetch(`${ORIGIN}/folio/upload/x`, { method: "OPTIONS" });
+    expect(preflight.status).toBe(405);
+    expect(preflight.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
   it("is what it has always been on a deployment with one site", () => {
     expect(v1(false)).toEqual(SINGLE);
   });

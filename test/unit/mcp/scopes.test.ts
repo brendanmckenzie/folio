@@ -86,6 +86,7 @@ describe("tools/list, per token scope", () => {
       "preview_document",
       "publish_document",
       "delete_document",
+      "create_upload",
       "upload_asset",
       "update_asset",
     ]) {
@@ -124,8 +125,8 @@ describe("tools/list, per token scope", () => {
    * **The whole reason `assets:write` is a separate scope**: it implies nothing
    * about content, so a token minted to push images cannot read a page.
    */
-  it("assets:write — the two asset tools and nothing else", () => {
-    expect(named(token("assets:write"))).toEqual(["upload_asset", "update_asset"]);
+  it("assets:write — the three asset tools and nothing else", () => {
+    expect(named(token("assets:write"))).toEqual(["create_upload", "upload_asset", "update_asset"]);
   });
 
   it("admin — every tool in the table", () => {
@@ -160,6 +161,7 @@ describe("tools/list, per session role", () => {
     const editor = named(user("editor"));
     expect(editor).toContain("write_content");
     expect(editor).toContain("upload_asset");
+    expect(editor).toContain("create_upload");
     // `MANAGE` is `publisher`+ because moving or renaming changes a URL the site
     // already serves.
     expect(editor).not.toContain("move_document");

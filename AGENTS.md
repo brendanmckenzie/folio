@@ -570,11 +570,12 @@ bindings and the D1 migrations, and names the fix for each finding.
   reaches the former.
 - **Files are public unless `gate.allowsAsset` is set, and an agent loading protected
   material must set the access value on the upload.** `POST {base}/api/v1/assets?access=…`
-  and the MCP `upload_asset` take `access`, from the gate field's vocabulary
+  and the MCP `upload_asset` and `create_upload` take `access`, from the gate field's vocabulary
   (`get_schema` answers it as `assetAccess`); a file uploaded without it is public until
   somebody gates it, and a public file that is gated afterwards leaves copies at the edge
   that a queued purge then chases. `update_asset` and `PATCH {base}/api/v1/assets/:id`
-  change it later (`null` inherits the folder's). A gated file's name, alt text and tags
+  change it later (`null` inherits the folder's). An agent with a shell loads files with `create_upload`
+  (a one-time URL and a `curl`), not base64 `data`, which is capped at 256 KB. A gated file's name, alt text and tags
   stay public, and one embedded as an image on a public page is a broken image for
   most visitors: `check_document` warns (`gated-asset-embedded`). Route the cron's
   `folio.runSchedules` through the cached entrypoint too, because that is what retries a

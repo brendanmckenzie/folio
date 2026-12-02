@@ -237,10 +237,8 @@ const assetNames = ((await rpc("tools/list", {}, assetToken)).json?.result?.tool
   (t) => t.name,
 );
 check(
-  "an assets:write token is offered upload_asset and update_asset and nothing else",
-  assetNames.length === 2 &&
-    assetNames.includes("upload_asset") &&
-    assetNames.includes("update_asset"),
+  "an assets:write token is offered create_upload, upload_asset and update_asset and nothing else",
+  assetNames.join(",") === "create_upload,upload_asset,update_asset",
   assetNames.join(", "),
 );
 const pixel = Buffer.from(
@@ -277,6 +275,38 @@ check(
   "upload_asset takes access, so the file is gated from its first byte",
   gatedUpload.value?.asset?.effectiveAccess === "members",
   JSON.stringify(gatedUpload),
+);
+
+/* --- create_upload: a one-time URL the file is PUT to (spec 48) ------------ */
+
+const ticket = await callTool("create_upload", { filename: "handoff.png" }, assetToken);
+const ticketUrl = ticket.value?.url;
+check(
+  "create_upload answers a PUT url and a curl command",
+  typeof ticketUrl === "string" &&
+    ticket.value?.method === "PUT" &&
+    String(ticket.value?.curl).includes(ticketUrl),
+  JSON.stringify(ticket),
+);
+// No credential at all on the PUT: the URL is the authority.
+const put = await fetch(ticketUrl, { method: "PUT", body: Buffer.from(pixel, "base64") });
+const putBody = await put.json().catch(() => ({}));
+check(
+  "a PUT to it answers 201 with the asset and its value, as upload_asset does",
+  put.status === 201 && putBody.asset?.filename === "handoff.png" && putBody.value !== undefined,
+  `${put.status} ${JSON.stringify(putBody)}`,
+);
+const replay = await fetch(ticketUrl, { method: "PUT", body: Buffer.from(pixel, "base64") });
+check("and a second PUT of the same url is a 404", replay.status === 404, String(replay.status));
+const oversize = await callTool(
+  "upload_asset",
+  { filename: "big.bin", data: Buffer.alloc(256 * 1024 + 1).toString("base64") },
+  assetToken,
+);
+check(
+  "upload_asset refuses data over 256 KB and points at create_upload",
+  JSON.stringify(oversize).includes("create_upload"),
+  JSON.stringify(oversize).slice(0, 200),
 );
 
 /* --- create, write, preview, publish -------------------------------------- */

@@ -12,7 +12,8 @@ state on your behalf. The cost of implementing one revision is that a client whi
 *only* speak a handshake-based revision (`2025-11-25` or earlier) cannot connect; it gets
 a `400` naming what would work. Current clients negotiate this automatically.
 
-Nineteen tools, eighteen of them an existing v1 route dispatched internally (see
+Twenty tools, eighteen of them an existing v1 route dispatched internally and two (`preview_document` and
+`create_upload`) with no route of their own (see
 [`docs/specs/platform/mcp-server.md`](https://github.com/brendanmckenzie/folio/blob/v1.5.0/docs/specs/platform/mcp-server.md) decision 2). So an assistant can do what a person can
 do, an agent's edit appears live in an open editor, and it lands in the activity trail
 attributed to the token rather than to whoever minted it.
@@ -36,7 +37,7 @@ Scopes, and what each buys:
 | `content:read:draft` | the above, plus `preview_document` |
 | `content:write` | the above, plus `create_document`, `write_content`, `patch_fields`, `move_document`, `duplicate_document`, `restore_version` |
 | `publish` | the reads, plus `publish_document`, `unpublish_document` |
-| `assets:write` | `upload_asset`, `update_asset`, **and nothing else** |
+| `assets:write` | `upload_asset`, `create_upload`, `update_asset`, **and nothing else** |
 | `admin` | everything, including `delete_document` |
 
 Two of those are worth knowing rather than discovering (and a third, `list_field_options`, is how an
@@ -44,7 +45,7 @@ agent learns what a field that takes its options from the site's own data accept
 `patch_fields` or `write_content` on such a field, which refuse a value the list does not offer):
 
 - **`assets:write` implies no content access at all**, which is the whole reason it is a
-  separate scope. A token holding only it gets those two tools.
+  separate scope. A token holding only it gets those three tools.
 - **`check_document` checks the draft by default, which needs `content:read:draft`.** A
   `content:read` token is offered it and is refused that call naming the scope; it can
   still check the published copy with `status: "published"`. Every token that can write
@@ -269,6 +270,40 @@ follow them and to check its work before publishing. The loop is:
 Findings are errors, then warnings, then info, and the check is advisory throughout:
 nothing in it stops `publish_document`. The check names and what each means are in the
 handbook's [Checking a document](handbook.md#checking-a-document).
+
+## 7. Uploading files
+
+An agent with a shell should use **`create_upload`**. It returns a URL and a `curl` command:
+
+```json
+{
+  "url": "https://your-site.example/folio/upload/<64 hex characters>",
+  "method": "PUT",
+  "expiresAt": "2026-12-02T03:10:00.000Z",
+  "maxBytes": 20971520,
+  "curl": "curl -g -sS --fail-with-body -T 'hero.png' 'https://your-site.example/folio/upload/<64 hex characters>'"
+}
+```
+
+Run the `curl` command from the directory holding the file. The PUT carries the raw file and no credential: the
+URL is the credential, it is good for ten minutes and one request, and the answer is exactly what `upload_asset`
+answers (the asset, and the value an `asset` field takes). The file's bytes never pass through the model, and the
+token never enters its context. On a deployment with `sites` the URL names its site (`/~<scope>/upload/...`).
+
+The URL is only as strong as the credential that minted it, and is re-checked on every use: revoke the token, expire
+it, sign the person out, or lower their role, and an outstanding URL stops working at once. Pass `access` as on
+`upload_asset` to gate the file from its first byte, and `size` to require an exact length.
+
+An agent with no shell has two other routes through `upload_asset`, giving exactly one of:
+
+- **`data`**, the file base64-encoded, **at most 256 KB decoded**. Over that the call is refused and names
+  `create_upload`.
+- **`url`**, a public http(s) address the Worker fetches itself, **at most 20 MB**, 15 seconds and three redirects,
+  each re-checked. It refuses IP addresses, `localhost` and other private names, a URL with credentials or a
+  non-standard port, and any host sharing a domain with your deployment (its own hosts, the admin origin, each
+  site's hosts and preview origin). A site that blocks automated downloads answers the Worker with a refusal; fetch
+  the file yourself and use `create_upload`. The screen cannot see where a public name resolves, so it is a guard
+  against honest mistakes and not a boundary: a token that may upload may also ask the Worker to fetch any public URL.
 
 ## See also
 

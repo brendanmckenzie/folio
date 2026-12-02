@@ -122,8 +122,9 @@ and whether it needs anything from you beyond applying it.
 | `0016_option_sources.sql` | `option_lists` (the last good list per host option source) and `form_responses.option_labels` | **Apply it before you deploy**: v1.3.0 reads `option_lists` when it renders a form and selects `option_labels` in every response read, so a Worker deployed first fails both with `no such table` / `no such column`. Additive and safe ahead of the deploy. v1.3.0 is **roll-forward only**: read [that section](#v130-is-roll-forward-only) first. |
 | `0017_form_actions.sql` | `forms.actions` (a form's attached actions), the `form_deliveries` log, and `form_refusals` (refused attempts, for the rate limit) | **Apply it before you deploy**: this release's form reads select `forms.actions` and every submission's rate check reads `form_refusals`, so a Worker deployed first fails both with `no such column` / `no such table`. Additive, safe ahead of the deploy, and independent of `0016`. v1.3.0 is **roll-forward only**: read [that section](#v130-is-roll-forward-only) first. |
 | `0019_asset_access.sql` | `assets.access` and `assets.effective_access`, `asset_folders.access` and `asset_folders.effective_access` (visitor access for media-library files), and the `asset_purges` queue of edge purges owed for files that went from public to gated | **Apply it before you deploy**: this release selects the four columns and writes the queue, so a Worker deployed first fails every asset write with `no such column` / `no such table`. Additive, nullable and safe ahead of the deploy; every existing file reads null (public, inheriting), so nothing is gated until you configure `gate.allowsAsset` and an editor sets a value. Read [visitor access for files](#visitor-access-for-files-v160) first: it changes what a rollback can do. |
+| `0020_upload_tickets.sql` | `upload_tickets`, the one-time upload URLs MCP's `create_upload` mints | **Apply it before you deploy**: `create_upload` writes the table and `{base}/upload/:ticket` reads it, so a Worker deployed first fails both with `no such table`; nothing else reads it. Additive and safe ahead of the deploy. |
 
-`0011`, `0013`, `0014`, `0015`, `0016`, `0017` and `0019` have landed. `0012` is still claimed and is **not in the package yet**: `0012_users_role_contract.sql` drops the two `users` columns `0011` retires, in the release after the one that carries `0011`, and its entry will repeat that it must never be applied in the same step as `0011`. `0018` is spec 39's claim and is not in the package; `0019` landed first, as `0013` did before `0012`, and the next free number is `0020`. `0013` is numbered after a file that does not exist yet, which is fine: wrangler applies whatever is unapplied by filename, so a database that takes `0013` first takes `0012` later.
+`0011`, `0013`, `0014`, `0015`, `0016`, `0017`, `0019` and `0020` have landed. `0012` is still claimed and is **not in the package yet**: `0012_users_role_contract.sql` drops the two `users` columns `0011` retires, in the release after the one that carries `0011`, and its entry will repeat that it must never be applied in the same step as `0011`. `0018` is spec 39's claim and is not in the package; `0019` landed first, as `0013` did before `0012`, and the next free number is `0021`. `0013` is numbered after a file that does not exist yet, which is fine: wrangler applies whatever is unapplied by filename, so a database that takes `0013` first takes `0012` later.
 
 **A note on `0001_init.sql`:** it is plain `create table`, not
 `create table if not exists`. Applying it over a database that already has those
@@ -1416,6 +1417,30 @@ roll back, and each one's entry above says what, if anything, it asks of you.
 
 **Rolling back from v1.8.2** is safe: there is no stored change. Remove `querySlice` calls first, since 1.8.1
 does not have the method.
+
+### Uploads from an agent's shell (v1.9.0)
+
+**One migration, applied before you deploy.** `0020_upload_tickets.sql` adds the `upload_tickets` table. The
+MCP tool `create_upload` writes it and `PUT {base}/upload/:ticket` reads it, so a Worker deployed first fails both
+with `no such table`. Nothing else reads it, so applying it ahead of the deploy changes nothing the old Worker
+does. Run `wrangler d1 migrations apply` first, then deploy.
+
+What changes for an agent, with nothing for you to edit:
+
+- **`create_upload` is the twentieth MCP tool** (`assets:write`). It returns a ten-minute, single-use URL and a
+  `curl` command; the agent PUTs the file from its shell, so the bytes never pass through the model and the
+  long-lived token never enters its context. Each PUT re-reads the token or session that minted the URL, so
+  revoking the token stops an outstanding URL at once. Only the URL's hash is stored.
+- **`upload_asset`'s `data` is capped at 256 KB decoded**, and the refusal names `create_upload`. It gains a
+  `url` argument instead: the Worker fetches a public http(s) file itself (20 MB, 15 seconds, three redirects),
+  refusing IP addresses, private names and any host on your deployment's own domains, so an agent cannot use it to
+  reach an internal service. A script that sent more than 256 KB through `data` must switch to `create_upload`,
+  `url` or `POST {base}/api/v1/assets`.
+- **`folio.sweepAuth`**, in the cron you already run, also clears expired upload URLs.
+- **A host with `mcp: false` gets no new route**: `{base}/upload/:ticket` is mounted only where `{base}/mcp` is.
+
+**Rolling back from v1.9.0** is safe. The table stays and is ignored, and an outstanding upload URL answers what
+v1.8.6 answers for an unknown path (it would have expired within ten minutes anyway). Nothing stored changes shape.
 
 ## Rolling back
 

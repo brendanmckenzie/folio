@@ -7,18 +7,22 @@
  */
 import type { Context } from "hono";
 import type { Json } from "../../core/doc";
+import { DEFAULT_SITE } from "../../core/sites";
 import {
   type AccessChangeContext,
   type AssetGating,
   afterAccessChange,
   newGating,
   parseAccessQuery,
+  presentAssetRows,
   validateAccessValue,
 } from "../asset-access";
+import { readCappedBody, toAssetValue, uploadAsset } from "../assets";
+import { describeOnUpload } from "../describe";
 import type { AssetAccessDomain } from "../gate";
-import { FolioError } from "../errors";
+import { FolioError, rethrow } from "../errors";
 import { actorString } from "../auth/roles";
-import { brandIdOf, hookCtx } from "../middleware";
+import { brandIdOf, hookCtx, requestScope } from "../middleware";
 import type { FolioRuntime } from "../runtime";
 import type { FolioEnv } from "../types";
 import { brandOf } from "./stories";
@@ -55,8 +59,15 @@ export function accessInput<Env>(
 
 /** `?access=` on an upload: typed by `gate.public`'s primitive (decision 11). Absent is undefined. */
 export function accessQuery<Env>(c: Context<FolioEnv<Env>>): Json | undefined {
-  const raw = c.req.query("access");
-  if (raw === undefined) return undefined;
+  return parseAccess(c, c.req.query("access"));
+}
+
+/** `accessQuery`'s check on a raw string from anywhere: an upload ticket stores one (spec 48). */
+export function parseAccess<Env>(
+  c: Context<FolioEnv<Env>>,
+  raw: string | null | undefined,
+): Json | undefined {
+  if (raw === undefined || raw === null) return undefined;
   const domain = assetDomainOf(c);
   if (!domain) return refuseUngated();
   return parseAccessQuery(domain, raw);
@@ -96,4 +107,74 @@ export async function settleAssetWrite<Env>(
   if (!gating) return {};
   const { pending } = await afterAccessChange(accessContext(c, rt, site), gating, opts);
   return { purge: { pending } };
+}
+
+/**
+ * The body of an upload, from the first byte read to the `201`: the one copy both
+ * `POST {base}/api/v1/assets` and `PUT {base}/upload/:ticket` (spec 48 decision 5)
+ * answer through, so access inheritance, the purge follow-up, describe-on-upload,
+ * scope and brand cannot differ between them. The caller has already done what it
+ * can from headers (the media bucket, the filename, the access value, the declared
+ * length); `size`, when set, is the exact length the body must have.
+ */
+export async function ingestUpload<Env>(
+  c: Context<FolioEnv<Env>>,
+  rt: FolioRuntime,
+  input: { filename: string; access: Json | undefined; max: number; size?: number | null },
+): Promise<Response> {
+  const { db, media, images } = c.var.bindings();
+  if (!media) throw new FolioError("unsupported", "No media bucket is configured");
+  try {
+    let bytes: ArrayBuffer;
+    try {
+      bytes = await readCappedBody(c.req.raw.body, input.max);
+    } catch (e) {
+      // A body with no `Content-Length` that outruns the ticket's own size: say so in the
+      // ticket's terms, not as "larger than 0MB".
+      if (e instanceof FolioError && e.code === "too_large" && input.size != null) {
+        throw new FolioError(
+          "too_large",
+          `The file is longer than the ${input.size} bytes create_upload was told.`,
+        );
+      }
+      throw e;
+    }
+    if (input.size != null && bytes.byteLength !== input.size) {
+      throw new FolioError(
+        "bad_request",
+        `The file is ${bytes.byteLength} bytes; create_upload was told ${input.size}.`,
+      );
+    }
+    const row = await uploadAsset(db, media, {
+      bytes,
+      filename: input.filename,
+      site: requestScope(c, rt) ?? DEFAULT_SITE,
+      ...(input.access === undefined ? {} : { access: input.access }),
+    });
+    const { describe } = brandOf(c);
+    if (describe?.onUpload) {
+      const assetBase = `${new URL(c.req.url).origin}${rt.base}/asset`;
+      c.executionCtx.waitUntil(
+        describeOnUpload(
+          {
+            db,
+            media,
+            images,
+            assetBase,
+            describe,
+            env: c.env,
+            logger: rt.logger,
+            scoped: rt.sites !== null,
+            ...(rt.assetSigning ? { signing: rt.assetSigning } : {}),
+          },
+          row,
+        ),
+      );
+    }
+    const settled = await settleAssetWrite(c, rt, requestScope(c, rt) ?? DEFAULT_SITE, gatingOf(c));
+    const [asset] = await presentAssetRows(db, [row], assetDomainOf(c));
+    return c.json({ asset, value: toAssetValue(row), ...settled }, 201);
+  } catch (e) {
+    rethrow(e);
+  }
 }

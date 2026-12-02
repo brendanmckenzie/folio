@@ -264,7 +264,7 @@ than a scatter.
 
 ## The two ledgers
 
-**D1 migrations** (`migrations/`). **There are fifteen: `0001`–`0008`, `0010`, `0011`, `0013`, `0014`, `0015`, `0016` and `0017`.**
+**D1 migrations** (`migrations/`). **There are seventeen: `0001`–`0008`, `0010`, `0011`, `0013`, `0014`, `0015`, `0016`, `0017`, `0019` and `0020`.**
 `0001_init.sql` holds the base schema — the ten that preceded it were collapsed into
 it (`docs/specs/README.md` keeps the record of what each added) — and `0002`–`0010`
 landed on top, five of them on 2026-09-06 with specs 28–33. **`0009` is a permanent
@@ -293,7 +293,9 @@ release, so it must be applied before that Worker is deployed. v1.3.0 is roll-fo
 nullable columns (`assets.access`, `assets.effective_access`, `asset_folders.access`,
 `asset_folders.effective_access`) and the `asset_purges` queue, all read or written by the release that
 carries them (v1.6.0), so it must be applied before that Worker is deployed. v1.6.0 is roll-forward only
-(`UPGRADING.md`, "v1.6.0 is roll-forward only"). Next free is `0020`.
+(`UPGRADING.md`, "v1.6.0 is roll-forward only"). `0020_upload_tickets.sql` (spec 48) landed 2026-12-02 and is
+the table behind `create_upload`'s URLs, read and written by the release that carries it (v1.9.0), so it must be
+applied before that Worker is deployed; rolling back is safe. Next free is `0021`.
 
 A new one is the next number and normally a plain `alter table`, but rebuilding a
 table — `stories` included — is fair game when the shape is wrong. **A new migration
@@ -447,6 +449,13 @@ are free to go the next time that code is touched.
   With no scope the role is `grants['*']`, never `UserActor.role` (which defaults to `viewer`).
   `requireEditor({ page })` is where a host page's role, scope and brands are enforced; the sidebar is
   not a permission.
+- **An upload URL is a credential only on `PUT {base}/upload/:ticket`, and every PUT re-reads its holder** (spec 48).
+  The ticket row holds a hash, the scope and the creating token or session; a PUT re-reads that holder, runs it through
+  `scopedActor` for the URL's own scope and `ensureAccess`, and only then claims the row (one `delete ... returning`,
+  before the body is read). A ticket read without the request's scope bound, or a claim after the write, reopens what
+  the spec closes. **`upload_asset`'s `url` is fetched only after `ensureAccess`**, and `refusedUrl` refuses every host
+  of the deployment and its registrable domain: a fetch before the check is an open fetch proxy for anyone, anonymous
+  included.
 - **Host-page frames are a public protocol versioned apart from `PROTOCOL_VERSION`** (spec 44). The
   `{ folio: 'host-page', v: 1 }` messages are the other end of a contract that does not ship with Folio,
   so they change only by adding a `v: 2` the admin accepts beside `v: 1`, whatever the wire version
@@ -693,8 +702,8 @@ Exports are deliberate: `folio/core` is the whole contract for defining blocks a
 rendering resolved pages; `folio/engine` is document tooling for bulk imports and
 migrations (`apply()` outside a transaction bypasses sync, undo and multiplayer).
 
-The MCP tools are one table, `server/mcp/tools.ts`: nineteen, eighteen of them a v1
-route dispatched internally and `preview_document` the one that is not.
+The MCP tools are one table, `server/mcp/tools.ts`: twenty, eighteen of them a v1
+route dispatched internally and `preview_document` and `create_upload` the two that are not.
 `check_document` is the route-backed `GET {base}/api/v1/documents/:id/check`, computed
 by `server/checks.ts`, and `test/unit/mcp/tools.test.ts` pins the count.
 
@@ -748,6 +757,12 @@ site beside a large one, a selective filter, a boolean or few-valued field). Cha
 `publishedAt`, `title` and search never take the new path. `querySlice` is its own method, **not** an option on
 `query`, so `query`'s type (and `Awaited<ReturnType<…>>` of it) is what it was; `query-types.test.ts` pins that.
 
+Spec 48 (MCP uploads without base64, `platform/mcp-upload-handoff.md`) was built 2026-12-02 and ships as v1.9.0
+with `0020_upload_tickets.sql` and no wire change. It adds the twentieth MCP tool `create_upload` (a pathless,
+`narrowed` tool that mints a ten-minute, single-use `PUT {base}/upload/:ticket` URL), `upload_asset`'s `url` and a
+256 KB cap on its `data`; `PUT` and `POST /api/v1/assets` share `ingestUpload`. Its Implementation notes record where
+the plan was wrong and the review's findings.
+
 Spec 44 (admin extensions, `platform/admin-extensions.md`) was built 2026-11-17 and ships as v1.7.0, with no migration and
 no wire change (`PROTOCOL_VERSION` stays at 5; the host-page frames are their own public protocol). It adds
 `folio.editor`, `folio.requireEditor`, `folio.signInUrl` and `folio.originAllowed`, `admin.pages` and the
@@ -766,7 +781,7 @@ tagging a release that touches the asset route, the tags or the queue.
 
 Specs 36 (form actions), 37 (form option sources) and 38 (form steps and the `folio/form` hook, `content-model/form-steps.md`) were built 2026-11-03/04 and released together as v1.3.0 on 2026-11-04, after the owner's browser review on multi-brand-host staging; 38 adds no migration. `folio/form` joined the seven code subpaths (`core`, `engine`, `server`, `vite`, `form`, `render`, `preview`) that `exports` carries beside `./admin-entry`, and `release.mjs`'s anchors check `dist/form.js`. Spec 44 adds two entries, `./host` (code, so anchored on `dist/host.js`) and `./host.css` (the file `dist/admin/folio-host.css`): eight code subpaths, and `./admin-entry` and `./host.css` as files.
 
-**Specs 1–22, 24–38, 40, 41, 43 and 44 are done** (36–38 in v1.3.0, 40 and 41 in v1.4.0, 43 in v1.6.0, 44 in v1.7.0; 39 and 42 are `draft`) — 34 (`foundation/multi-brand.md`) since the owner's
+**Specs 1–22, 24–38, 40, 41, 43, 44 and 48 are done** (36–38 in v1.3.0, 40 and 41 in v1.4.0, 43 in v1.6.0, 44 in v1.7.0, 48 in v1.9.0; 39 and 42 are `draft`) — 34 (`foundation/multi-brand.md`) since the owner's
 browser pass on staging, 2026-10-01. **23 (`foundation/multi-site.md`, XL) is built** and
 merged to `main` (2026-09-29) and stamped `review` until its staging
 verification is recorded; its plan is `docs/multi-site-plan.md`. (This said "two are `draft`" until 2026-09-29, with 33

@@ -1531,6 +1531,43 @@ describe("asset access", () => {
 });
 
 /**
+ * `0020_upload_tickets.sql` (`docs/specs/platform/mcp-upload-handoff.md`): one table, no
+ * foreign key, and a check that a ticket has at most one holder.
+ */
+describe("upload_tickets", () => {
+  it("has its columns, an expiry index and no foreign key", async () => {
+    expect((await columnsOf("upload_tickets")).map((c) => c.name)).toEqual([
+      "id",
+      "session_id",
+      "token_id",
+      "site_id",
+      "filename",
+      "access",
+      "size",
+      "created_at",
+      "expires_at",
+    ]);
+    expect(await indexesOf("upload_tickets")).toEqual(["upload_tickets_expiry"]);
+    const { results } = await env.DB.prepare(
+      "select * from pragma_foreign_key_list('upload_tickets')",
+    ).all();
+    expect(results).toEqual([]);
+  });
+
+  it("refuses a ticket with both a session and a token, and accepts neither", async () => {
+    const insert = (session: string | null, token: string | null) =>
+      env.DB.prepare(
+        "insert into upload_tickets (id, session_id, token_id, site_id, filename, created_at, expires_at) values (?, ?, ?, 'default', 'a.png', 1, 2)",
+      ).bind(`t_${session}_${token}`, session, token);
+    await expect(insert("s", "t").run()).rejects.toThrow(/CHECK constraint failed/i);
+    await insert(null, null).run();
+    await insert("s", null).run();
+    await insert(null, "t").run();
+    await env.DB.prepare("delete from upload_tickets").run();
+  });
+});
+
+/**
  * `forms.actions` and the two tables of `0017_form_actions.sql`
  * (`docs/specs/content-model/form-actions.md`). No foreign keys and no CHECK, so a
  * delete is an explicit batch and an enum-shaped column is screened on read.
@@ -1977,6 +2014,7 @@ describe("the ledger", () => {
       "0016_option_sources.sql",
       "0017_form_actions.sql",
       "0019_asset_access.sql",
+      "0020_upload_tickets.sql",
     ]);
   });
 

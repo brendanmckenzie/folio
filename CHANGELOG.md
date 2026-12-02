@@ -8,6 +8,35 @@ version is a removal or narrowing of the `exports` surface or of a `createFolio(
 config key. D1 migrations arrive in minor versions and are listed in
 [the schema ledger](UPGRADING.md#the-schema-ledger).
 
+## 1.9.0
+
+A minor release with one migration, `0020_upload_tickets.sql`, so it carries the D1 migration that minors carry.
+**Apply it before you deploy the Worker**; see [Uploads from an agent's shell](UPGRADING.md#uploads-from-an-agents-shell-v190).
+It is additive, and rolling back to 1.8.6 is safe.
+
+### Added
+
+- **`create_upload`, the twentieth MCP tool** (spec 48). It mints a ten-minute, single-use `PUT {base}/upload/:ticket`
+  URL bound to the caller's credential and site, and returns it with a `curl` command, so an agent with a shell sends
+  the file by HTTP instead of emitting its bytes as base64 tool arguments. Each PUT re-checks the token or session
+  that minted the URL, so revocation stops it at once, and the PUT answers exactly what `upload_asset` answers. Only
+  the URL's hash is stored, in the new `upload_tickets` table; `folio.sweepAuth` clears expired rows.
+- **`upload_asset` accepts `url`** in place of `data`: the Worker fetches a public http(s) file (at most 20 MB, 15
+  seconds, three re-screened redirects), refusing IP addresses, private names, and any host on the deployment's own
+  domains. It is checked after the caller is authorised, so a caller who may not upload triggers no outbound fetch.
+
+### Changed
+
+- **`upload_asset`'s `data` is capped at 256 KB decoded**, and a larger value is refused, naming `create_upload`.
+- **The tool list of an `assets:write` token gains `create_upload`.**
+- **A body over a small upload limit reports it readably**: `File is larger than 488.3KB`, or for a `create_upload`
+  `size`, "longer than the N bytes create_upload was told", instead of "larger than 0MB".
+
+### Breaking changes
+
+None. The `exports` surface and the `createFolio()` keys are unchanged; MCP tool arguments are discovered per
+session and are not part of the semver contract, so capping `data` is a recorded behaviour change and not a break.
+
 ## 1.8.6
 
 A patch release with nothing to run or edit. The `v1.8.5` tag was pushed but its release gates failed

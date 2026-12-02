@@ -1,5 +1,5 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { blocks, defineBlock, select, text } from "../../src/core";
 import { optionListKey } from "../../src/core/option-sources";
 import type { NestedDoc } from "../../src/core/nested";
@@ -588,14 +588,18 @@ describe("tools/list", () => {
 
   /** `IMPLIES` grants `assets:write` no content access at all, which is why it is
    * a separate scope rather than a rung on a ladder. */
-  it("assets:write — the two asset tools and nothing else", async () => {
-    expect(await listed(await tokenFor("assets:write"))).toEqual(["upload_asset", "update_asset"]);
+  it("assets:write — the three asset tools and nothing else", async () => {
+    expect(await listed(await tokenFor("assets:write"))).toEqual([
+      "create_upload",
+      "upload_asset",
+      "update_asset",
+    ]);
   });
 
   it("admin — every tool, including delete_document", async () => {
     const offered = await listed(await tokenFor("admin"));
     expect(offered).toContain("delete_document");
-    expect(offered).toHaveLength(19);
+    expect(offered).toHaveLength(20);
   });
 
   /**
@@ -619,7 +623,7 @@ describe("tools/list", () => {
    * has no access control by choice, and MCP is not the place to invent some.
    */
   it("offers every tool on an open deployment, with no credential at all", async () => {
-    expect(await listed(undefined, open)).toHaveLength(19);
+    expect(await listed(undefined, open)).toHaveLength(20);
   });
 
   /** Names the site's own declared types, which is a bounded list of strings
@@ -1073,6 +1077,118 @@ describe("the sub-request the table builds", () => {
     );
   });
 
+  it("refuses data over 256 KB, naming create_upload, before any route is reached", async () => {
+    const count = async () =>
+      (await env.DB.prepare("select count(*) as n from assets").first<{ n: number }>())?.n;
+    const before = await count();
+    const big = btoa("a".repeat(256 * 1024 + 1));
+    const answer = await callTool(
+      "upload_asset",
+      { filename: "big.bin", data: big },
+      await tokenFor("assets:write"),
+    );
+    expect(answer.error?.code).toBe(-32602);
+    expect(answer.error?.message).toContain("create_upload");
+    expect(await count()).toBe(before);
+  });
+
+  it("refuses both data and url, and neither", async () => {
+    const token = await tokenFor("assets:write");
+    for (const args of [
+      { filename: "x.png", data: "iVBORw0KGgo=", url: "https://images.example/a.png" },
+      { filename: "x.png" },
+    ]) {
+      const answer = await callTool("upload_asset", args, token);
+      expect([answer.error?.code, answer.error?.message]).toEqual([
+        -32602,
+        "Pass exactly one of data or url (or call create_upload).",
+      ]);
+    }
+  });
+
+  it("uploads from url, fetching with the Worker's own fetch", async () => {
+    const png = Uint8Array.from(atob("iVBORw0KGgo="), (ch) => ch.charCodeAt(0));
+    const stub = vi.fn(async () => new Response(png, { status: 200 }));
+    vi.stubGlobal("fetch", stub);
+    try {
+      const answer = await callTool<{ asset: { key: string; filename: string } }>(
+        "upload_asset",
+        { filename: "remote.png", url: "https://images.example/a.png" },
+        await tokenFor("assets:write"),
+      );
+      expect(answer.error).toBeUndefined();
+      expect(stub).toHaveBeenCalledTimes(1);
+      expect(answer.value?.asset.filename).toBe("remote.png");
+      const stored = await env.MEDIA.get(answer.value!.asset.key);
+      expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(png);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("fetches nothing for a caller who may not write assets: anonymous, content:read, viewer", async () => {
+    const stub = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+    vi.stubGlobal("fetch", stub);
+    try {
+      const args = { filename: "x.png", url: "https://images.example/a.png" };
+      for (const headers of [
+        undefined,
+        await tokenFor("content:read"),
+        await cookieFor("viewer"),
+      ]) {
+        const answer = await callTool("upload_asset", args, headers);
+        expect(answer.error).toBeDefined();
+        expect(answer.error?.message).not.toMatch(/^url /);
+      }
+      expect(stub).not.toHaveBeenCalled();
+      // The same call from a writer does reach the fetch, so the zero above is the gate's.
+      await callTool("upload_asset", args, await tokenFor("assets:write"));
+      expect(stub).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses the request host's whole domain and a trailing-dot spelling, fetching nothing", async () => {
+    const stub = vi.fn(async () => new Response(new Uint8Array([1]), { status: 200 }));
+    vi.stubGlobal("fetch", stub);
+    try {
+      const token = await tokenFor("assets:write");
+      for (const url of [
+        "https://mcp.test/asset/x",
+        "https://mcp.test./asset/x",
+        "https://internal.mcp.test/x",
+        "https://MCP.TEST/x",
+      ]) {
+        const answer = await callTool("upload_asset", { filename: "x.png", url }, token);
+        expect([url, answer.error?.code]).toEqual([url, -32602]);
+        expect(answer.error?.message).toContain("this deployment");
+      }
+      expect(stub).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses a url that redirects to an internal address, naming it", async () => {
+    const stub = vi.fn(
+      async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/x" } }),
+    );
+    vi.stubGlobal("fetch", stub);
+    try {
+      const answer = await callTool(
+        "upload_asset",
+        { filename: "x.png", url: "https://images.example/a.png" },
+        await tokenFor("assets:write"),
+      );
+      expect(answer.error?.code).toBe(-32602);
+      expect(answer.error?.message).toContain("http://127.0.0.1/x");
+      expect(stub).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("refuses data that is not base64, before any route is reached", async () => {
     const answer = await callTool(
       "upload_asset",
@@ -1081,6 +1197,140 @@ describe("the sub-request the table builds", () => {
     );
     expect(answer.error?.code).toBe(-32602);
     expect(answer.error?.message).toContain("base64");
+  });
+});
+
+/**
+ * `create_upload` (spec 48): the tool mints a one-time URL, and the PUT to it answers what
+ * `upload_asset` answers. The multi-site url and the route's own error table are in
+ * `scope-partition.test.ts` and `upload-route.test.ts`.
+ */
+describe("create_upload", () => {
+  const PNG = Uint8Array.from(atob("iVBORw0KGgo="), (ch) => ch.charCodeAt(0));
+  const tickets = async () =>
+    (await env.DB.prepare("select count(*) as n from upload_tickets").first<{ n: number }>())?.n;
+
+  beforeEach(async () => {
+    await env.DB.prepare("delete from upload_tickets").run();
+  });
+
+  it("answers a url and curl; a PUT to it answers what upload_asset answers", async () => {
+    const headers = await tokenFor("assets:write");
+    const minted = await callTool<{
+      url: string;
+      method: string;
+      expiresAt: string;
+      maxBytes: number;
+      curl: string;
+    }>("create_upload", { filename: "it's hero.png" }, headers);
+    expect(minted.error).toBeUndefined();
+    const ticket = minted.value!;
+    expect(ticket.url).toMatch(/^https?:\/\/[^/]+\/folio\/upload\/[0-9a-f]{64}$/);
+    expect(ticket.method).toBe("PUT");
+    expect(ticket.maxBytes).toBe(20 * 1024 * 1024);
+    expect(Date.parse(ticket.expiresAt)).toBeGreaterThan(Date.now());
+    expect(ticket.curl).toBe(`curl -g -sS --fail-with-body -T 'it'\\''s hero.png' '${ticket.url}'`);
+    // Only the hash is stored, and the PUT carries no credential at all.
+    expect(await tickets()).toBe(1);
+
+    const put = await call(ticket.url, { method: "PUT", body: PNG });
+    expect(put.status).toBe(201);
+    type Uploaded = { asset: { id: string; filename: string; size: number }; value: unknown };
+    const viaPut = (await put.json()) as Uploaded;
+    const viaTool = await callTool<Uploaded>(
+      "upload_asset",
+      { filename: "it's hero.png", data: btoa(String.fromCharCode(...PNG)) },
+      headers,
+    );
+    expect(Object.keys(viaPut).sort()).toEqual(Object.keys(viaTool.value!).sort());
+    expect(Object.keys(viaPut.asset).sort()).toEqual(Object.keys(viaTool.value!.asset).sort());
+    expect(viaPut.asset.filename).toBe(viaTool.value!.asset.filename);
+    expect(viaPut.asset.size).toBe(viaTool.value!.asset.size);
+    expect(await tickets()).toBe(0);
+    expect((await call(ticket.url, { method: "PUT", body: PNG })).status).toBe(404);
+  });
+
+  it("reports size as maxBytes and holds the PUT to it", async () => {
+    const headers = await tokenFor("assets:write");
+    const minted = await callTool<{ url: string; maxBytes: number }>(
+      "create_upload",
+      { filename: "a.png", size: PNG.byteLength },
+      headers,
+    );
+    expect(minted.value?.maxBytes).toBe(PNG.byteLength);
+    const wrong = await call(minted.value!.url, {
+      method: "PUT",
+      body: new Uint8Array(PNG.byteLength + 1),
+      headers: { "content-length": String(PNG.byteLength + 1) },
+    });
+    expect(wrong.status).toBe(400);
+    expect((await call(minted.value!.url, { method: "PUT", body: PNG })).status).toBe(201);
+  });
+
+  it("refuses a bad filename or size before writing a ticket", async () => {
+    const headers = await tokenFor("assets:write");
+    for (const args of [
+      {},
+      { filename: "" },
+      { filename: "a.png", size: 0 },
+      { filename: "a.png", size: 1.5 },
+      { filename: "a.png", size: 21 * 1024 * 1024 },
+    ]) {
+      const answer = await callTool("create_upload", args, headers);
+      expect([JSON.stringify(args), answer.error !== undefined]).toEqual([
+        JSON.stringify(args),
+        true,
+      ]);
+    }
+    expect(await tickets()).toBe(0);
+  });
+
+  it("refuses access on an ungated scope and writes no ticket", async () => {
+    const answer = await callTool(
+      "create_upload",
+      { filename: "a.png", access: "members" },
+      await tokenFor("assets:write"),
+    );
+    expect(answer.error?.message).toBe("This site does not gate files");
+    expect(await tickets()).toBe(0);
+  });
+
+  it("a content:read token calling it by name is refused naming the scope", async () => {
+    const answer = await callTool(
+      "create_upload",
+      { filename: "a.png" },
+      await tokenFor("content:read"),
+    );
+    expect(answer.error?.message).toMatch(/assets:write/);
+    expect(await tickets()).toBe(0);
+  });
+
+  it("mints on the session behind a cookie, and the PUT ends with the session", async () => {
+    const headers = await cookieFor("editor");
+    const minted = await callTool<{ url: string }>("create_upload", { filename: "a.png" }, headers);
+    expect(minted.value?.url).toBeDefined();
+    await env.DB.prepare("delete from sessions").run();
+    expect((await call(minted.value!.url, { method: "PUT", body: PNG })).status).toBe(401);
+  });
+
+  it("works under auth: 'open', with no holder", async () => {
+    const answer = await rpc<ToolResult>(
+      "tools/call",
+      { name: "create_upload", arguments: { filename: "a.png" } },
+      { on: open },
+    );
+    const { url } = JSON.parse(answer.result!.content[0]!.text) as { url: string };
+    expect((await call(url, { method: "PUT", body: PNG }, open)).status).toBe(201);
+  });
+
+  it("is not offered, and its URL is a 404, with mcp: false", async () => {
+    const res = await call(
+      `https://example.com/folio/upload/${"0".repeat(64)}`,
+      { method: "PUT", body: PNG },
+      off,
+    );
+    expect(res.status).not.toBe(405);
+    expect(res.headers.get("allow")).toBeNull();
   });
 });
 
