@@ -31,6 +31,7 @@ import { deleteStaleChallenges } from "./auth/challenges";
 import { hasDraftCookie, readGrantCookie, shareCookieTokens } from "./auth/cookie";
 import { sweepEvents } from "./auth/events";
 import { readGrant, sweepGrants } from "./auth/grants";
+import { sweepUploadTickets } from "./upload-tickets";
 import { credentialOf, type PreviewSite, resolveActor } from "./auth/resolve";
 import { allows, mayPreviewDrafts, READ_DRAFT } from "./auth/roles";
 import { deleteExpiredSessions } from "./auth/session";
@@ -2178,6 +2179,8 @@ export function createFolio<Env>(config: FolioConfig<Env>): Folio<Env> {
       // gone, and `deleteExpiredSessions` takes the expired sessions' own grants
       // in its batch. Not counted in the report, whose shape is the public type's.
       await sweepGrants(db, now);
+      // Expired upload URLs (spec 48), likewise not counted in the report.
+      await sweepUploadTickets(db, now);
       const [sessions, challenges, events] = await Promise.all([
         deleteExpiredSessions(db, now),
         deleteStaleChallenges(db, now),

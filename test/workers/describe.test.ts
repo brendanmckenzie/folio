@@ -22,6 +22,7 @@ import { SECURE_COOKIE } from "../../src/server/auth/cookie";
 import { createSession } from "../../src/server/auth/session";
 import { createUser } from "../../src/server/auth/users";
 import type { FolioDb } from "../../src/server/db";
+import { mintUploadTicket } from "../../src/server/upload-tickets";
 import {
   DEFAULT_DESCRIBE_CONCURRENCY,
   type DescribeDeps,
@@ -1458,18 +1459,28 @@ const PNG_1X1 = Uint8Array.from(
 describe.each([
   ["the admin route", "/folio/api/assets"],
   ["the versioned route", "/folio/api/v1/assets"],
+  // Spec 48: `PUT {base}/upload/:ticket`, the file half of MCP's `create_upload`, answers
+  // through the same `ingestUpload` as the versioned route.
+  ["the upload ticket route", null],
 ])("describing a new upload through %s", (_label, path) => {
   const upload = async (folio: ReturnType<typeof makeFolio>) => {
     const ctx = createExecutionContext();
-    const res = await folio.handle(
-      new Request(`${ORIGIN}${path}?filename=uploaded.png`, {
+    let request: Request;
+    if (path === null) {
+      const { secret } = await mintUploadTicket(env.DB, null, "default", {
+        filename: "uploaded.png",
+        access: null,
+        size: null,
+      });
+      request = new Request(`${ORIGIN}/folio/upload/${secret}`, { method: "PUT", body: PNG_1X1 });
+    } else {
+      request = new Request(`${ORIGIN}${path}?filename=uploaded.png`, {
         method: "POST",
         headers: { "content-type": "image/png" },
         body: PNG_1X1,
-      }),
-      env,
-      ctx,
-    );
+      });
+    }
+    const res = await folio.handle(request, env, ctx);
     // The background work is what `waitUntil` holds, so a test that did not
     // wait on the context would assert against a describe still in flight.
     await waitOnExecutionContext(ctx);

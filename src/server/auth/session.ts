@@ -122,6 +122,15 @@ interface SessionJoin {
   grants: string | null;
 }
 
+/** `readSession`'s one statement, by session id; `readSessionActor` runs the same. */
+const SESSION_SELECT = `select s.id as session_id, s.expires_at, s.created_at, s.provider as session_provider,
+              u.id as user_id, u.email, u.name, u.colour, g.role, u.provider, g.role_from,
+              (select json_group_object(r.scope_id, r.role) from site_roles r
+                where r.user_id = u.id) as grants
+         from sessions s join users u on u.id = s.user_id
+         left join site_roles g on g.user_id = u.id and g.scope_id = '*'
+        where s.id = ?`;
+
 /**
  * The actor behind a raw cookie token, or null.
  *
@@ -151,18 +160,7 @@ export async function readSession(
   opts: { days?: number; now?: number } = {},
 ): Promise<Actor | null> {
   const id = await hashToken(token);
-  const row = await db
-    .prepare(
-      `select s.id as session_id, s.expires_at, s.created_at, s.provider as session_provider,
-              u.id as user_id, u.email, u.name, u.colour, g.role, u.provider, g.role_from,
-              (select json_group_object(r.scope_id, r.role) from site_roles r
-                where r.user_id = u.id) as grants
-         from sessions s join users u on u.id = s.user_id
-         left join site_roles g on g.user_id = u.id and g.scope_id = '*'
-        where s.id = ?`,
-    )
-    .bind(id)
-    .first<SessionJoin>();
+  const row = await db.prepare(SESSION_SELECT).bind(id).first<SessionJoin>();
   if (!row) return null;
 
   const now = opts.now ?? Date.now();
@@ -192,6 +190,27 @@ export async function readSession(
     ]);
   }
 
+  return actorOfSession(row, id, expiresAt);
+}
+
+/**
+ * The actor behind a session **id**, for a holder known by id (an upload ticket,
+ * `upload-tickets.ts`), or null for a missing or expired session. Reads and nothing
+ * else: no delete of an expired row and no sliding renewal, because the PUT is a
+ * token's or session's use, not a browser's visit, and a session must not be kept
+ * alive by an agent's uploads.
+ */
+export async function readSessionActor(
+  db: FolioDb,
+  sessionId: string,
+  now = Date.now(),
+): Promise<Actor | null> {
+  const row = await db.prepare(SESSION_SELECT).bind(sessionId).first<SessionJoin>();
+  if (!row || row.expires_at <= now) return null;
+  return actorOfSession(row, sessionId, row.expires_at);
+}
+
+function actorOfSession(row: SessionJoin, id: string, expiresAt: number): Actor {
   const user: UserRow = {
     id: row.user_id,
     email: row.email,

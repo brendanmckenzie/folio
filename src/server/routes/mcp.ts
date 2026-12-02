@@ -40,6 +40,8 @@ import {
   rpcCodeFor,
   SUPPORTED_VERSIONS,
 } from "../mcp/rpc";
+import { decodeInline, fetchUploadUrl } from "../mcp/bytes";
+import { createUpload, type UploadContext } from "../mcp/upload";
 import { previewDocument, type PreviewDocumentContext } from "../mcp/shot";
 import {
   fillPath,
@@ -242,8 +244,20 @@ export function mcpRoutes<Env>(
       }
       headers.set("content-type", "application/json");
       body = JSON.stringify(payload);
-    } else if (tool.body === "base64") {
-      body = decodeBase64(args.data);
+    } else if (tool.body === "bytes") {
+      // `data` or `url`, never both and never neither (spec 48 decisions 10 and 11); the
+      // bytes then travel as the body of the same `POST /api/v1/assets` either way.
+      const hasData = args.data !== undefined && args.data !== null;
+      const hasUrl = args.url !== undefined && args.url !== null;
+      if (hasData === hasUrl) {
+        throw new RpcFault(
+          INVALID_PARAMS,
+          "Pass exactly one of data or url (or call create_upload).",
+        );
+      }
+      body = hasData
+        ? decodeInline(args.data)
+        : await fetchUploadUrl(args.url, { self: new URL(c.req.url).origin });
     }
 
     return app.fetch(
@@ -345,6 +359,35 @@ export function mcpRoutes<Env>(
         }
       : {}),
   });
+
+  /**
+   * What `create_upload` needs of the request: its own origin (the URL it mints is
+   * absolute and on the admin origin of a multi-site deployment), the scope, the actor
+   * whose credential the ticket is held by, and the brand's gate (spec 48).
+   */
+  const uploadContext = (c: Context<FolioEnv<Env>>): UploadContext => {
+    const { db, media } = c.var.bindings();
+    return {
+      origin: new URL(c.req.url).origin,
+      scope: c.var.scope,
+      actor: c.var.actor,
+      brand: brandOf(c),
+      db,
+      media: media !== undefined,
+    };
+  };
+
+  /**
+   * The tools that are not a v1 route, by name. A pathless row with no entry here is a
+   * programming error, never a fall-through to another tool's handler.
+   */
+  const pathless: Record<
+    string,
+    (c: Context<FolioEnv<Env>>, args: Record<string, unknown>) => Promise<RpcResult>
+  > = {
+    preview_document: (c, args) => previewDocument(rt, c.var.bindings(), previewContext(c), args),
+    create_upload: (c, args) => createUpload(rt, uploadContext(c), args),
+  };
 
   /**
    * **The cache hints, as the smallest promise the schema allows.** Both fields
@@ -468,11 +511,14 @@ export function mcpRoutes<Env>(
 
       if (tool.narrowed) ensureAccess(rt, c.var.actor, tool.need);
 
-      // `preview_document` alone has no v1 route to dispatch to (decisions 5,
-      // 5a) — `ensureAccess` above is already its only gate, and it runs
-      // before this branch so that ordering holds whichever way it goes.
+      // `preview_document` and `create_upload` have no v1 route to dispatch to
+      // (decisions 5, 5a; spec 48 decision 6) — `ensureAccess` above is already their
+      // only gate, and it runs before this branch so that ordering holds whichever way
+      // it goes.
       if (!hasRoute(tool)) {
-        return previewDocument(rt, c.var.bindings(), previewContext(c), args);
+        const handler = pathless[tool.name];
+        if (!handler) throw new Error(`The pathless tool '${tool.name}' has no handler`);
+        return handler(c, args);
       }
 
       return resultOf(await dispatch(c, tool, args));
@@ -522,27 +568,4 @@ export function mcpRoutes<Env>(
   routes.delete("/mcp", noStream);
 
   return routes;
-}
-
-/**
- * Base64 to bytes. `atob` is in workerd; `Buffer` is not.
- *
- * The buffer is allocated explicitly rather than by `new Uint8Array(n)` so its
- * type is `ArrayBuffer` and not `ArrayBufferLike` — the latter is not a
- * `BodyInit`, and casting to make it one would be hiding the same question.
- */
-function decodeBase64(value: unknown): ArrayBuffer {
-  if (typeof value !== "string") {
-    throw new RpcFault(INVALID_PARAMS, "data must be a base64 string");
-  }
-  let binary: string;
-  try {
-    binary = atob(value);
-  } catch {
-    throw new RpcFault(INVALID_PARAMS, "data is not valid base64");
-  }
-  const buffer = new ArrayBuffer(binary.length);
-  const bytes = new Uint8Array(buffer);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return buffer;
 }

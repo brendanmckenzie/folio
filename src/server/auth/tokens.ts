@@ -195,7 +195,20 @@ export async function readToken(
   presented: string,
   now = Date.now(),
 ): Promise<Actor | null> {
-  const id = await hashToken(presented);
+  return readTokenById(db, await hashToken(presented), now);
+}
+
+/**
+ * `readToken` for a holder known by id, not by presented secret: an upload ticket
+ * names the token that minted it (`upload-tickets.ts`), and the PUT re-reads that
+ * token here, so a PUT counts as use of it exactly as a tool call does and a
+ * revoked or expired token refuses the URL.
+ */
+export async function readTokenById(
+  db: FolioDb,
+  id: string,
+  now = Date.now(),
+): Promise<Actor | null> {
   const [read] = await db.batch<RawToken>([
     db.prepare(`select ${COLUMNS} from api_tokens where id = ?`).bind(id),
     db.prepare("update api_tokens set last_used_at = ? where id = ?").bind(now, id),

@@ -17,24 +17,16 @@ import { Hono } from "hono";
 import type { AssetFilter } from "../../../core/assets";
 import { DEFAULT_SITE, SHARED_SCOPE } from "../../../core/sites";
 import { presentAssetRows } from "../../asset-access";
-import {
-  assetSiteOf,
-  listAssetsByPage,
-  MAX_UPLOAD_BYTES,
-  readCappedBody,
-  toAssetValue,
-  updateAsset,
-  uploadAsset,
-} from "../../assets";
+import { assetSiteOf, listAssetsByPage, MAX_UPLOAD_BYTES, updateAsset } from "../../assets";
 import { ASSETS, READ } from "../../auth/roles";
-import { describeOnUpload } from "../../describe";
-import { FolioError, rethrow } from "../../errors";
+import { FolioError } from "../../errors";
 import { fenceRow, requestScope, requireAccess } from "../../middleware";
 import {
   accessInput,
   accessQuery,
   assetDomainOf,
   gatingOf,
+  ingestUpload,
   settleAssetWrite,
 } from "../asset-write";
 import { brandOf } from "../stories";
@@ -174,53 +166,15 @@ export function apiRoutes<Env>(
    * before the model call that has not happened yet, exactly as it is today.
    */
   app.post("/assets", requireAccess<Env>(rt, ASSETS), async (c) => {
-    const { db, media, images } = c.var.bindings();
-    if (!media) throw new FolioError("unsupported", "No media bucket is configured");
+    if (!c.var.bindings().media)
+      throw new FolioError("unsupported", "No media bucket is configured");
 
     const filename = filenameQuery(c.req.query("filename"));
     // `?access=` (spec 43 decision 11), typed by the gate field and checked before a byte
     // is read. `folderId` stays admin-only: folder ids have no versioned routes.
     const access = accessQuery(c);
     contentLengthHeader(c.req.header("content-length"), MAX_UPLOAD_BYTES);
-    try {
-      const bytes = await readCappedBody(c.req.raw.body, MAX_UPLOAD_BYTES);
-      const row = await uploadAsset(db, media, {
-        bytes,
-        filename,
-        site: requestScope(c, rt) ?? DEFAULT_SITE,
-        ...(access === undefined ? {} : { access }),
-      });
-      const { describe } = brandOf(c);
-      if (describe?.onUpload) {
-        const assetBase = `${new URL(c.req.url).origin}${rt.base}/asset`;
-        c.executionCtx.waitUntil(
-          describeOnUpload(
-            {
-              db,
-              media,
-              images,
-              assetBase,
-              describe,
-              env: c.env,
-              logger: rt.logger,
-              scoped: rt.sites !== null,
-              ...(rt.assetSigning ? { signing: rt.assetSigning } : {}),
-            },
-            row,
-          ),
-        );
-      }
-      const settled = await settleAssetWrite(
-        c,
-        rt,
-        requestScope(c, rt) ?? DEFAULT_SITE,
-        gatingOf(c),
-      );
-      const [asset] = await presentAssetRows(db, [row], assetDomainOf(c));
-      return c.json({ asset, value: toAssetValue(row), ...settled }, 201);
-    } catch (e) {
-      rethrow(e);
-    }
+    return ingestUpload(c, rt, { filename, access, max: MAX_UPLOAD_BYTES });
   });
 
   /**

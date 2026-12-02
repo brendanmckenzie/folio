@@ -110,18 +110,20 @@ const NOT_TOOLS: readonly string[] = [
 ];
 
 describe("the tool table", () => {
-  it("names nineteen tools, each once — eighteen route-backed and preview_document with none", () => {
+  it("names twenty tools, each once — eighteen route-backed, and preview_document and create_upload with none", () => {
     // Eighteen are a `{method, path}` over the v1 app; `preview_document` is
-    // `?_folio=draft` plus a `browser` binding (decisions 5, 5a) and has
-    // neither — `routes/mcp.ts`'s `tools/call` branches to it before the
-    // internal dispatch the other eighteen share.
-    expect(MCP_TOOLS).toHaveLength(19);
-    expect(new Set(MCP_TOOLS.map((tool) => tool.name)).size).toBe(19);
+    // `?_folio=draft` plus a `browser` binding (decisions 5, 5a) and `create_upload`
+    // mints a one-time upload URL (spec 48 decision 6): neither has a route —
+    // `routes/mcp.ts`'s `tools/call` branches to each before the internal dispatch
+    // the other eighteen share.
+    expect(MCP_TOOLS).toHaveLength(20);
+    expect(new Set(MCP_TOOLS.map((tool) => tool.name)).size).toBe(20);
     const preview = toolByName("preview_document");
     expect(preview?.method).toBeUndefined();
     expect(preview?.path).toBeUndefined();
     expect(MCP_TOOLS.filter((tool) => !routed(tool)).map((tool) => tool.name)).toEqual([
       "preview_document",
+      "create_upload",
     ]);
   });
 
@@ -158,6 +160,36 @@ describe("the tool table", () => {
     expect(tool?.inputSchema.properties?.access?.type).toContain("null");
     expect(toolByName("upload_asset")?.inputSchema.properties?.access?.type).not.toContain("null");
     expect(toolByName("upload_asset")?.query).toEqual(["filename", "access"]);
+  });
+
+  it("gives create_upload a filename, an access and a size, and requires only the filename (spec 48)", () => {
+    const tool = toolByName("create_upload");
+    expect(tool?.inputSchema.required).toEqual(["filename"]);
+    expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+      "access",
+      "filename",
+      "size",
+    ]);
+    expect(tool?.inputSchema.properties?.access?.type).not.toContain("null");
+    expect([tool?.method, tool?.path, tool?.body, tool?.narrowed]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      true,
+    ]);
+  });
+
+  it("takes upload_asset's bytes as data or url, and requires only the filename (spec 48)", () => {
+    const tool = toolByName("upload_asset");
+    expect(tool?.inputSchema.required).toEqual(["filename"]);
+    expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+      "access",
+      "data",
+      "filename",
+      "url",
+    ]);
+    expect(tool?.description).toMatch(/create_upload/);
+    expect(tool?.inputSchema.properties?.data?.description).toMatch(/256 KB/);
   });
 
   it("resolves every route-backed tool to a route the v1 app declares", () => {
@@ -352,7 +384,7 @@ describe("the tool table", () => {
       }
     }
     // The one route that reads raw bytes rather than JSON.
-    expect(toolByName("upload_asset")?.body).toBe("base64");
+    expect(toolByName("upload_asset")?.body).toBe("bytes");
   });
 
   it("gives every tool a description a model can act on", () => {
@@ -390,6 +422,7 @@ describe("the tool table", () => {
     expect(MCP_TOOLS.filter((tool) => tool.narrowed).map((tool) => tool.name)).toEqual([
       "preview_document",
       "delete_document",
+      "create_upload",
     ]);
   });
 
@@ -413,6 +446,7 @@ describe("the tool table", () => {
       publish_document: "publish",
       unpublish_document: "publish",
       delete_document: "admin",
+      create_upload: "assets:write",
       upload_asset: "assets:write",
       update_asset: "assets:write",
     });

@@ -7,6 +7,7 @@ import { createFolio, magicLink } from "../../src/server";
 import { SECURE_COOKIE } from "../../src/server/auth/cookie";
 import { createSession } from "../../src/server/auth/session";
 import { createUser } from "../../src/server/auth/users";
+import { mintUploadTicket } from "../../src/server/upload-tickets";
 import type { PurgeCapability } from "../../src/server/cache-purge";
 import type { AssetAccessChangedHookPayload } from "../../src/server/hooks";
 
@@ -690,6 +691,8 @@ describe("{base}/api/v1/assets", () => {
       { method: "POST", body: PNG, headers: { "content-type": "image/png" } },
     );
     expect(up.status).toBe(201);
+    // The follow-up `settleAssetWrite` owes a gating deployment rides in the answer.
+    expect(up.body).toHaveProperty("purge.pending");
     expect(await stored(up.body.asset.id)).toEqual({ access: '"members"', effective: '"members"' });
     const bad = await json(gated, "/api/v1/assets?filename=pic.png&access=bogus", {
       method: "POST",
@@ -700,6 +703,30 @@ describe("{base}/api/v1/assets", () => {
     expect(list.body.assets[0]).toMatchObject({ access: "members", effectiveAccess: "members" });
     const plainList = await json<{ assets: Record<string, unknown>[] }>(plain, "/api/v1/assets");
     expect(Object.keys(plainList.body.assets[0] ?? {})).not.toContain("access");
+  });
+
+  it("PUT {base}/upload/:ticket stores a ticket's access and answers purge (spec 48)", async () => {
+    const { secret } = await mintUploadTicket(env.DB, null, "default", {
+      filename: "ticket.png",
+      access: "members",
+      size: null,
+    });
+    const up = await json<{ asset: { id: string }; purge?: { pending: number } }>(
+      gated,
+      `/upload/${secret}`,
+      { method: "PUT", body: PNG },
+    );
+    expect(up.status).toBe(201);
+    expect(up.body.purge).toEqual({ pending: expect.any(Number) });
+    expect(await stored(up.body.asset.id)).toEqual({ access: '"members"', effective: '"members"' });
+    // An ungated scope refuses a stored access with the same `unsupported` the query does.
+    const other = await mintUploadTicket(env.DB, null, "default", {
+      filename: "plain.png",
+      access: "members",
+      size: null,
+    });
+    const refused = await json(plain, `/upload/${other.secret}`, { method: "PUT", body: PNG });
+    expect(refused.status).toBe(501);
   });
 });
 

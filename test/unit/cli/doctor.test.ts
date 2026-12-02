@@ -149,6 +149,7 @@ describe("doctor on a fresh scaffold", () => {
       "0016_option_sources.sql",
       "0017_form_actions.sql",
       "0019_asset_access.sql",
+      "0020_upload_tickets.sql",
     ]);
     expect(by["d1.local"].detail).toContain("v130-is-roll-forward-only");
   });

@@ -60,6 +60,13 @@ describe("cacheVerdictFor", () => {
     expect(cacheVerdictFor(req("/folio/f/frm_0123456789ab"), BASE)).toBe("bypass");
   });
 
+  it("never caches the upload URL: PUT by rule 1, and a GET of it by rule 6", () => {
+    const url = `/folio/upload/${"0".repeat(64)}`;
+    expect(cacheVerdictFor(req(url, { method: "PUT" }), BASE)).toBe("bypass");
+    expect(cacheVerdictFor(req(url), BASE)).toBe("bypass");
+    expect(cacheVerdictFor(req(`/folio/~alpha/upload/${"0".repeat(64)}`), BASE)).toBe("bypass");
+  });
+
   it("refuses anything but GET and HEAD", () => {
     expect(cacheVerdictFor(req("/folio/asset/a", { method: "HEAD" }), BASE)).toBe("cache");
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {

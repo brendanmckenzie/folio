@@ -14,6 +14,7 @@ import { contentRoutes } from "./routes/content";
 import { editorPageRoutes, editorRoutes } from "./routes/editor";
 import { formRoutes, formSubmitRoutes } from "./routes/forms";
 import { handoffRoutes } from "./routes/handoff";
+import { uploadRoutes } from "./routes/upload";
 import { historyRoutes } from "./routes/history";
 import { mcpRoutes } from "./routes/mcp";
 import { migrationRoutes } from "./routes/migrations";
@@ -295,6 +296,13 @@ export function createApp<Env>(
    * both with the admin shell. Mounts nothing on a deployment with no `sites`.
    */
   app.route("/", handoffRoutes<Env>(rt));
+  /**
+   * `PUT {base}/upload/:ticket` (and `{base}/~<scope>/upload/:ticket`): the file half
+   * of MCP's `create_upload` (`../../docs/specs/platform/mcp-upload-handoff.md`). Bare
+   * mount, and with `/mcp` or not at all: only `create_upload` mints a ticket, so with
+   * `mcp: false` the route could only answer 404 (decision 13).
+   */
+  if (config.mcp !== false) app.route("/", uploadRoutes<Env>(rt));
 
   // (3) `shellRoutes`' wildcard covers every bare path, and it now covers
   // `{base}/edit/:id` too — **port phase 7 landed, so the rebuilt editor owns the

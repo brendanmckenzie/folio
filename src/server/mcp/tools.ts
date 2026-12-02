@@ -10,19 +10,22 @@
  * own error envelope. **A verb that is not a v1 route cannot be a tool**, and a
  * tool cannot quietly reach further than the API does.
  *
- * **Sixteen route-backed rows, not one per block type** (decision 7). MCP clients discover a
+ * **Eighteen route-backed rows, not one per block type** (decision 7). MCP clients discover a
  * tool list once per session and cache it, so a list generated from a host's
  * manifest changes shape when the host deploys a block and two sessions against
  * one site disagree about what exists. `get_schema` reports the fields;
  * `write_content` takes them.
  *
- * **`preview_document` is the eighteenth row, and it is the one tool that is
- * *not* a v1 route** — it is `?_folio=draft` plus a `browser` binding
- * (decisions 5, 5a), so it has no `method`/`path` at all. Both fields are
- * optional for exactly that one row; `test/unit/mcp/tools.test.ts`'s
- * route-round-trip skips a tool with no path, and `routes/mcp.ts`'s
- * `tools/call` branches to `../mcp/shot.ts`'s `previewDocument` instead of the
- * internal-dispatch path the other seventeen share.
+ * **Two rows are *not* a v1 route, and both are `narrowed`** — they have no
+ * `method`/`path` at all, which is optional for exactly these two.
+ * `preview_document` is `?_folio=draft` plus a `browser` binding (decisions 5, 5a).
+ * `create_upload` mints a one-time upload URL (spec 48 decision 6): a ticket API as a v1
+ * route would be a promise to every script for a capability only an agent that must not
+ * hold its token in a shell needs, so the rule above gains its second named exception.
+ * `test/unit/mcp/tools.test.ts`'s route-round-trip skips a tool with no path, and
+ * `routes/mcp.ts`'s `tools/call` branches to `../mcp/shot.ts`'s `previewDocument` or
+ * `../mcp/upload.ts`'s `createUpload` instead of the internal-dispatch path the other
+ * eighteen share.
  */
 import {
   type Access,
@@ -83,11 +86,12 @@ export interface McpTool {
   flags?: readonly string[];
   /**
    * How the remaining arguments become the request body. Absent sends none.
-   * `base64` is `upload_asset` alone, whose route reads raw bytes off the body
-   * (`routes/api/index.ts`) — JSON-RPC cannot carry bytes, so the `data`
-   * argument is base64 and is decoded here.
+   * `bytes` is `upload_asset` alone, whose route reads raw bytes off the body
+   * (`routes/api/index.ts`) — JSON-RPC cannot carry bytes, so they arrive as
+   * `data` (base64, capped at 256 KB) or as a `url` the Worker fetches, and
+   * `mcp/bytes.ts` turns either into the body (spec 48).
    */
-  body?: "json" | "base64";
+  body?: "json" | "bytes";
   /**
    * What `tools/list` filters on — **the same `Access` the route declares**, so
    * a token is filtered by scope and a session cookie by role with no special
@@ -96,7 +100,7 @@ export interface McpTool {
   need: Access;
   /**
    * Set where the dispatched route cannot be the one to refuse this call —
-   * because there is no route (`preview_document`, which has none at all), or
+   * because there is no route (`preview_document` and `create_upload`, which have none at all), or
    * because `need` is *stricter* than the one the route declares
    * (`delete_document`, `admin` on the scope over the route's own `content:write`). Either
    * way the MCP layer has to make the check itself, via `ensureAccess`, before
@@ -566,27 +570,61 @@ export const MCP_TOOLS: readonly McpTool[] = [
     narrowed: true,
   },
   {
-    name: "upload_asset",
+    name: "create_upload",
     description:
-      "Upload an image or file to the media library and get back the value an `asset` field takes. Bytes are base64 in `data`, because JSON-RPC cannot carry them any other way.",
+      "Get a one-time URL to upload a file from your shell, so its bytes never pass through this conversation. Run the returned `curl` command (from the directory holding the file, or with the file's path in place of its name) within ten minutes; the URL accepts one PUT of the raw file and answers exactly what upload_asset answers: the asset and the value an `asset` field takes. Prefer this to upload_asset whenever you can run shell commands. `access` works as on upload_asset; `size`, if given, must be the file's exact byte count.",
     inputSchema: {
       type: "object",
       properties: {
         filename: { type: "string", description: "Original filename, including its extension." },
-        data: { type: "string", description: "The file bytes, base64-encoded." },
+        access: {
+          type: ["string", "number", "boolean"],
+          description:
+            "Who may download the file, from the site's gate field (get_schema's `assetAccess`). Absent inherits the folder's value, which is public for an unfiled file. A site that does not gate files refuses it.",
+        },
+        size: {
+          type: "integer",
+          description:
+            "The file's exact size in bytes. When given, the upload must be exactly this long. At most 20 MB.",
+        },
+      },
+      required: ["filename"],
+      additionalProperties: false,
+    },
+    need: ASSETS,
+    narrowed: true,
+  },
+  {
+    name: "upload_asset",
+    description:
+      "Upload an image or file to the media library and get back the value an `asset` field takes. If you can run shell commands, use create_upload instead: it sends the file without passing its bytes through this conversation. Otherwise give exactly one of `data`, the file base64-encoded (at most 256 KB decoded), or `url`, a public http(s) address the server fetches (at most 20 MB).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        filename: { type: "string", description: "Original filename, including its extension." },
+        data: {
+          type: "string",
+          description:
+            "The file bytes, base64-encoded. At most 256 KB once decoded; for anything larger use create_upload or `url`.",
+        },
+        url: {
+          type: "string",
+          description:
+            "A public http or https URL the server downloads the file from (no IP addresses, private names or non-standard ports; at most 3 redirects, 15 seconds and 20 MB).",
+        },
         access: {
           type: ["string", "number", "boolean"],
           description:
             "Who may download the file, from the site's gate field (get_schema's `assetAccess`). Absent inherits the folder's value, which is public for an unfiled file. A site that does not gate files refuses it.",
         },
       },
-      required: ["filename", "data"],
+      required: ["filename"],
       additionalProperties: false,
     },
     method: "POST",
     path: "/assets",
     query: ["filename", "access"],
-    body: "base64",
+    body: "bytes",
     need: ASSETS,
   },
   {

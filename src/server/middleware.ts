@@ -262,8 +262,12 @@ export function routeScope(below: string): "unscoped" | "scoped" | "preview" {
  * - **An unscoped route ignores the scope**: a person keeps their `*` role, a token
  *   its scopes. The platform tier then reads the `*` grant and the token's binding
  *   itself, in `allows()`, whatever this left in `role`.
+ *
+ * Exported for a second caller, `routes/upload.ts`: an upload URL's holder is read
+ * from the ticket, not from the request, and has to be worth exactly what `withActor`
+ * would have made it on the same scope (spec 48 decision 4).
  */
-async function scopedActor<Env>(
+export async function scopedActor<Env>(
   c: Context<FolioEnv<Env>>,
   rt: FolioRuntime,
   sites: NonNullable<FolioRuntime["sites"]>,

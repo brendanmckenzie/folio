@@ -107,6 +107,8 @@ describe("workers harness: D1", () => {
       "site_roles",
       "sites",
       "stories",
+      // 0020: one-time upload URLs MCP's create_upload mints (mcp-upload-handoff.md).
+      "upload_tickets",
       "users",
       "versions",
     ]);

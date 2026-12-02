@@ -87,6 +87,10 @@
     "0019_asset_access.sql": {
       "release": "1.6.0",
       "apply": "before-deploy"
+    },
+    "0020_upload_tickets.sql": {
+      "release": "1.9.0",
+      "apply": "before-deploy"
     }
   },
   "claimed": [
@@ -348,6 +352,12 @@
       "date": "2026-11-27",
       "rollback": "safe",
       "migrations": [],
+      "headings": []
+    },
+    {
+      "version": "1.9.0",
+      "rollback": "safe",
+      "migrations": ["0020_upload_tickets.sql"],
       "headings": []
     }
   ]

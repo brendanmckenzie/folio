@@ -31,6 +31,7 @@ import { mcpRoutes } from "../../src/server/routes/mcp";
 import { SCOPE_HEADER } from "../../src/server/sites";
 import { createToken } from "../../src/server/auth/tokens";
 import { createUser } from "../../src/server/auth/users";
+import { mintUploadTicket } from "../../src/server/upload-tickets";
 import { PREVIEW_REACH, routeScope } from "../../src/server/middleware";
 import { createRuntime } from "../../src/server/runtime";
 
@@ -749,7 +750,13 @@ const DEFERRED_IDS: string[] = [];
  * request's scope alone; the public form submit is a form in the chain of the site
  * whose live host received it. Each has its own cases below.
  */
-const SCOPED_BY_SQL = ["DELETE /api/redirects/:from{.+}", "POST /f/:id"];
+const SCOPED_BY_SQL = [
+  "DELETE /api/redirects/:from{.+}",
+  "POST /f/:id",
+  // An upload URL's ticket is read and claimed with `site_id = ?` bound to the request's own
+  // scope (spec 48), so another scope's ticket is an unknown one. Cases below.
+  "PUT /upload/:ticket",
+];
 
 /** Fenced, and tested by their own cases below rather than by the status walk:
  * the socket refuses with a close code, the editor page with a 404 page, and a
@@ -1237,6 +1244,15 @@ async function mcp(prefix: string, who: Record<string, string>, name: string, ar
   return { status: res.status, text: await res.text() };
 }
 
+const PNG_BYTES = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  ),
+  (ch) => ch.charCodeAt(0),
+);
+const ticketCount = async () =>
+  (await env.DB.prepare("select count(*) as n from upload_tickets").first<{ n: number }>())?.n;
+
 describe("MCP is scoped", () => {
   it("answers site_required on a bare /mcp for a person, whatever their grants", async () => {
     for (const who of [U, P]) {
@@ -1258,6 +1274,30 @@ describe("MCP is scoped", () => {
     // Up the chain is a read, as everywhere.
     const shared = await mcp("/~alpha", U, "preview_document", { id: "sty_sp_shared" });
     expect(shared.text).toContain("sp-shared");
+  });
+
+  it("create_upload writes ~<scope> into the url, also for a bound token calling without one", async () => {
+    await env.DB.prepare("delete from upload_tickets").run();
+    const urlOf = (text: string) =>
+      JSON.parse(JSON.parse(text).result.content[0].text) as { url: string; curl: string };
+    const viaScope = urlOf((await mcp("/~alpha", U, "create_upload", { filename: "a.png" })).text);
+    const viaBinding = urlOf((await mcp("", tAlpha, "create_upload", { filename: "b.png" })).text);
+    for (const { url, curl } of [viaScope, viaBinding]) {
+      expect(url).toMatch(/^https:\/\/cms\.example\/folio\/~alpha\/upload\/[0-9a-f]{64}$/);
+      expect(curl).toContain(`'${url}'`);
+    }
+    // The URL is the ticket's scope, and it is honoured there.
+    const put = await folio.handle(
+      new Request(viaBinding.url, { method: "PUT", body: PNG_BYTES }),
+      env,
+      createExecutionContext(),
+    );
+    expect(put?.status).toBe(201);
+    expect(await ticketCount()).toBe(1);
+    // A bare /mcp for a person is still site_required: no ticket is minted without a scope.
+    const bare = await mcp("", U, "create_upload", { filename: "c.png" });
+    expect(JSON.parse(bare.text).error.code).toBe("site_required");
+    expect(await ticketCount()).toBe(1);
   });
 
   it("dispatches its tools on the request's scope", async () => {
@@ -1378,5 +1418,97 @@ describe("inviting on a multi-site deployment", () => {
       body({ email: "site-editor@example.com", grants: { alpha: "editor" } }),
     );
     expect(ok.status).toBe(201);
+  });
+});
+
+describe("an upload ticket is scoped in SQL (spec 48)", () => {
+  // A 1x1 PNG, so `uploadAsset` has real bytes to sniff.
+  const PNG = Uint8Array.from(
+    atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    ),
+    (ch) => ch.charCodeAt(0),
+  );
+  const put = (path: string) => call(path, {}, { method: "PUT", body: PNG });
+  const ticketRows = async () =>
+    (await env.DB.prepare("select count(*) as n from upload_tickets").first<{ n: number }>())?.n;
+
+  it("is 404 at another scope and with none, leaving the row, then 201 at its own", async () => {
+    await env.DB.prepare("delete from upload_tickets").run();
+    const { secret } = await mintUploadTicket(env.DB, { tokenId: "none" }, "alpha", {
+      filename: "scoped.png",
+      access: null,
+      size: null,
+    });
+    // The holder is read only after the ticket is found, so these never reach it.
+    expect((await put(`/~bravo/upload/${secret}`)).status).toBe(404);
+    expect((await put(`/upload/${secret}`)).status).toBe(404);
+    expect(await ticketRows()).toBe(1);
+  });
+
+  it("uploads into the ticket's own site", async () => {
+    await env.DB.prepare("delete from upload_tickets").run();
+    const minted = await createToken(env.DB, {
+      name: "up",
+      scopes: ["assets:write"],
+      site: "alpha",
+    });
+    const { secret } = await mintUploadTicket(env.DB, { tokenId: minted.row.id }, "alpha", {
+      filename: "alpha.png",
+      access: null,
+      size: null,
+    });
+    const res = await put(`/~alpha/upload/${secret}`);
+    expect(res.status).toBe(201);
+    const row = await env.DB.prepare(
+      "select site_id from assets where filename = 'alpha.png'",
+    ).first<{
+      site_id: string;
+    }>();
+    expect(row?.site_id).toBe("alpha");
+    expect(await ticketRows()).toBe(0);
+  });
+
+  it("re-checks the holder on the URL's scope: a token bound to alpha is 403 at ~bravo", async () => {
+    await env.DB.prepare("delete from upload_tickets").run();
+    const minted = await createToken(env.DB, {
+      name: "up2",
+      scopes: ["assets:write"],
+      site: "alpha",
+    });
+    const { secret } = await mintUploadTicket(env.DB, { tokenId: minted.row.id }, "bravo", {
+      filename: "b.png",
+      access: null,
+      size: null,
+    });
+    const res = await put(`/~bravo/upload/${secret}`);
+    expect(res.status).toBe(403);
+    expect((await errorOf(res)).message).toMatch(/'bravo'/);
+    expect(await ticketRows()).toBe(1);
+  });
+
+  it("refuses a request carrying a cookie with no role on the scope, and leaves the row", async () => {
+    await env.DB.prepare("delete from upload_tickets").run();
+    const minted = await createToken(env.DB, { name: "up3", scopes: ["assets:write"] });
+    const { secret } = await mintUploadTicket(env.DB, { tokenId: minted.row.id }, "bravo", {
+      filename: "c.png",
+      access: null,
+      size: null,
+    });
+    // `U` holds a role on alpha only: `withActor` refuses it before the ticket is read.
+    const res = await call(`/~bravo/upload/${secret}`, U, { method: "PUT", body: PNG });
+    expect(res.status).toBe(403);
+    expect(await ticketRows()).toBe(1);
+  });
+
+  it("a ticket minted for north is 404 at ~alpha", async () => {
+    await env.DB.prepare("delete from upload_tickets").run();
+    const { secret } = await mintUploadTicket(env.DB, { tokenId: "none" }, "north", {
+      filename: "n.png",
+      access: null,
+      size: null,
+    });
+    expect((await put(`/~alpha/upload/${secret}`)).status).toBe(404);
+    expect(await ticketRows()).toBe(1);
   });
 });
