@@ -17,6 +17,8 @@
   "osvVulnerabilityAlerts": true,
   "lockFileMaintenance": {
     "enabled": true,
+    "automerge": true,
+    "minimumReleaseAge": null,
     "schedule": ["before 9am on monday"],
     "recreateWhen": "always"
   },
@@ -33,6 +35,25 @@
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "dev dependencies (non-major)"
+    },
+    {
+      "description": "Digest and pin updates have no release timestamp, so the release age check would hold them forever. Skip it for them; real releases keep the age set at the top level.",
+      "matchUpdateTypes": ["digest", "pin"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "Node.js version files (.nvmrc) are the nvm manager. Auto-merge minor and patch once CI is green; majors stay manual.",
+      "matchManagers": ["nvm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "description": "Biome gets its own PR, outside the dev dependency group, so a breaking lint or format change cannot hold back the other updates. Still auto-merges when CI is green.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@biomejs/biome"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": null,
+      "automerge": true
     },
     {
       "description": "Major npm bumps are never auto-merged; label them for review.",
