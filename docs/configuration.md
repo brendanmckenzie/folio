@@ -944,12 +944,12 @@ migrations — they are unrelated ledgers with confusingly similar names.
 
 #### `mcp: boolean`
 
-Default `true`. `false` removes `{base}/mcp` entirely.
+Default `true`. `false` removes `{base}/mcp` entirely, and with it `{base}/upload/:ticket`, the URL `create_upload` mints.
 
 On by default because it is gated by the same `api_tokens` table as
 `/api/v1`: every tool is one of those routes, dispatched internally with the
 caller's own credential, so "on" adds no reachable surface a token could not
-already reach. Turn it off if you have minted no tokens, or do not want an agent
+already reach: an upload URL carries its holder's access and no more, and is re-checked against it on every use. Turn it off if you have minted no tokens, or do not want an agent
 surface at all.
 
 ---

@@ -1353,7 +1353,7 @@ and the routes answer `unsupported` to a body naming `access`.
 The same value is set through the APIs: `access` on `PATCH {base}/api/assets/:id`
 and on a folder, `?access=` (and, on the admin route, `?folderId=`) on an upload,
 `access` on the Content API's `PATCH /api/v1/assets/:id` and `?access=` on its upload,
-and `access` on the MCP tools `upload_asset` and `update_asset`. Absent leaves it alone,
+and `access` on the MCP tools `upload_asset`, `create_upload` and `update_asset`. Absent leaves it alone,
 `null` inherits (a file or a folder, not an upload), and a value the gate field does not
 accept is refused before any byte is read.
 
@@ -5969,7 +5969,7 @@ Two surfaces over one set of services.
 
 ## An MCP server, for assistants
 
-`{base}/mcp` is the same content again, for Claude or any other MCP client: nineteen
+`{base}/mcp` is the same content again, for Claude or any other MCP client: twenty
 tools, eighteen of them a v1 route above dispatched internally, so there is no second
 implementation of the access gate, the validation or the document shape. **Connecting one
 is documented in [`mcp.md`](mcp.md)** — mint a token on the admin's Access
@@ -5989,7 +5989,11 @@ Three things about it are worth knowing here, because they are design rather tha
 - **An agent's edit is an ordinary edit.** It goes through the mutation log like a
   keystroke, so it appears live in an open editor, reads as `token:<name>` in the activity
   trail, and comes back under Cmd+Z.
-- **`upload_asset` and `update_asset` set who may download a file.** Both take an optional
+- **An agent with a shell uploads with `create_upload`, not base64.** It returns a ten-minute, single-use URL
+  and a `curl` command, so the file's bytes never pass through the model (`assets:write`; see
+  [`mcp.md`](mcp.md#7-uploading-files)). `upload_asset` keeps `data`, capped at 256 KB, and takes a `url` the
+  Worker fetches. All three take `access`.
+- **`upload_asset`, `create_upload` and `update_asset` set who may download a file.** Both take an optional
   `access`, from the site's gate field: `get_schema` answers the vocabulary as
   `assetAccess`, and a site that does not gate files refuses the argument. `update_asset`
   (the eighteenth tool, `assets:write`) also edits `alt` and `description`, and takes

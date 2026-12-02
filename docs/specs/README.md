@@ -91,11 +91,12 @@ sequence because the dependency graph is the same one.
 | 45 | [Record preview without a host page (`previewRoot`)](content-model/record-preview-root.md) | content model | S | 14, #74 | none | issue #182 |
 | 46 | [Singleton preview without a host page (`previewRoot` on globals)](content-model/singleton-preview-root.md) | content model | S | 45 | none | owner, 2026-11-18 |
 | 47 | [A record's live URL and "Open preview" (`liveUrl`)](content-model/record-live-url.md) | content model | S | 45 | none | owner, 2026-11-24 |
-| 48 | [MCP uploads without base64 (`create_upload`)](platform/mcp-upload-handoff.md) | platform | M | — | `0020` (claimed) | owner, 2026-12-02 |
+| 48 | [MCP uploads without base64 (`create_upload`)](platform/mcp-upload-handoff.md) | platform | M | — | `0020` | owner, 2026-12-02 |
 
-**48 is `draft`** (2026-12-02): `create_upload`, a one-time upload URL an agent PUTs a file to from its
+**48 is done** (built 2026-12-02, v1.9.0): `create_upload`, a one-time upload URL an agent PUTs a file to from its
 shell, and `upload_asset`'s 256 KB `data` cap and `url` alternative. It claims `0020_upload_tickets.sql` and
-ships as v1.9.0 (a minor, because of the migration), with no wire change.
+ships as v1.9.0 (a minor, because of the migration), with no wire change. Its Implementation notes record
+where the plan was wrong and what the adversarial review found.
 
 **46 is done** (built 2026-11-18, v1.8.1, branch `feat/singleton-preview-root`): `previewRoot` on a global
 previews it with `&as=` above a synthetic block instead of a stored page, with no migration and no wire change.
@@ -350,7 +351,7 @@ landed and must be applied before the Worker that reads it is deployed. `0016` (
 `0016_option_sources.sql`) and `0017` (spec 36, `0017_form_actions.sql`) have landed and ship
 together in v1.3.0. `0019_asset_access.sql` (spec 43, v1.6.0) has landed beside spec 39's claim on `0018`, as
 `0013` did beside `0012`: four nullable columns on `assets` and `asset_folders` and the `asset_purges`
-queue, applied before the Worker that reads them is deployed. `0020_upload_tickets.sql` is spec 48's claim
+queue, applied before the Worker that reads them is deployed. `0020_upload_tickets.sql` (spec 48) has landed
 (one additive table, in v1.9.0). The next free number after those is `0021`.
 
 That is the standing rule having run its course rather than an exception to it: a
@@ -362,7 +363,7 @@ make room for 32.
 staging and production databases on 2026-09-06. `0011` (23) is built and lands on `main`
 with spec 23's release; `0012` (23) is claimed for the release after that and does not
 exist yet; `0013` (34) has landed on the branch `multi-brand` and reaches `main` with
-spec 34's release; `0014` (35) has landed; `0009` is a permanent gap. `0016` (37) and `0017` (36) have landed. `0018` is spec 39's claim and `0019` (43) has landed. `0020` is spec 48's claim. The next free number after those is `0021`.** Do not derive a number by counting the
+spec 34's release; `0014` (35) has landed; `0009` is a permanent gap. `0016` (37) and `0017` (36) have landed. `0018` is spec 39's claim and `0019` (43) has landed. `0020` (48) has landed. The next free number after those is `0021`.** Do not derive a number by counting the
 landed rows above; take the one your spec's header names, and if it is already on
 disk, stop rather than picking the next one yourself.
 

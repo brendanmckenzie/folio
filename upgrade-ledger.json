@@ -356,9 +356,10 @@
     },
     {
       "version": "1.9.0",
+      "date": "2026-12-02",
       "rollback": "safe",
       "migrations": ["0020_upload_tickets.sql"],
-      "headings": []
+      "headings": ["Uploads from an agent's shell (v1.9.0)"]
     }
   ]
 }
