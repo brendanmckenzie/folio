@@ -434,6 +434,38 @@
   background: var(--bg-panel);
 }
 
+/*
+ * The Form view toggle, where a record or page *has* a stage and chose to hide it.
+ * 44rem (704px) rather than `.formInner`'s 34rem: that one is the narrowest a record
+ * form may be, this is the reason someone asked for a wider one. Same card.
+ */
+.formInnerWide {
+  max-width: 44rem;
+}
+
+/* A button of its own beside the segmented widths, drawn like one segment. */
+.formToggle {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.formToggle:hover {
+  background: var(--bg-hover);
+}
+
+.viewports:disabled .segment {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* ------------------------------------------------------------- the inspector --- */
 
 .inspector {
@@ -506,6 +538,27 @@
 .grip:focus-visible::after {
   width: 2px;
   background: var(--fg-accent);
+}
+
+/* A short grab pill on the line while the grip is hovered or focused: the cue that
+   there is a handle here, and gone again otherwise. */
+.grip::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 5px;
+  height: 28px;
+  margin-top: -14px;
+  border-radius: 3px;
+  background: var(--fg-accent);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.grip:hover::before,
+.grip:focus-visible::before {
+  opacity: 0.6;
 }
 
 .grip:focus-visible {

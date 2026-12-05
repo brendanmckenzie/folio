@@ -694,18 +694,79 @@ export function editorLayout(opts: {
  * The inspector's width, in px: 340 to start, resizable from there.
  *
  * 340 is `ui-architecture.md`'s number, up from the old fixed 300, and the resize
- * is what makes it a starting point rather than a second fixed value. The bounds
- * are the honest ones: below `MIN` the field labels wrap, above `MAX` the stage
- * stops being the hero on a laptop.
+ * is what makes it a starting point rather than a second fixed value. Below `MIN`
+ * the field labels wrap. The ceiling is not a constant: it is about half the window
+ * (`inspectorMax`), so a field-heavy document can have a real form beside its page
+ * on a wide screen without the stage ever losing its floor on a narrow one.
  */
 export const DEFAULT_INSPECTOR = 340;
 export const MIN_INSPECTOR = 260;
-export const MAX_INSPECTOR = 640;
+/** The width a double-click on the grip widens to, before the window caps it. */
+export const WIDE_INSPECTOR = 560;
+/** What the rail and a usable page keep, in px, whatever the inspector asks for: the
+ * 240px rail plus the narrowest stage that is still a page rather than a sliver. */
+const STAGE_RESERVE = 600;
+/** The inspector floats over the stage below this (`EditorShell.module.css`), so
+ * the stage reserve no longer applies. */
+const OVERLAY_BELOW = 1100;
 
-/** The width a drag or an arrow key lands on, clamped. Pure so the clamping is
- * tested without a pointer. */
-export function clampInspector(width: number): number {
-  return Math.min(MAX_INSPECTOR, Math.max(MIN_INSPECTOR, Math.round(width)));
+/** The widest the inspector may be in a window `viewport` px across: half of it,
+ * and while it is a column, never so much that the stage drops under its floor. */
+export function inspectorMax(viewport: number): number {
+  const half = Math.floor(viewport / 2);
+  const max = viewport > OVERLAY_BELOW ? Math.min(half, viewport - STAGE_RESERVE) : half;
+  return Math.max(MIN_INSPECTOR, max);
+}
+
+/** The width a drag or an arrow key lands on, clamped to the window it is in. Pure so
+ * the clamping is tested without a pointer. */
+export function clampInspector(width: number, viewport: number): number {
+  return Math.min(inspectorMax(viewport), Math.max(MIN_INSPECTOR, Math.round(width)));
+}
+
+/**
+ * What a double-click on the grip does: from the default (or narrower) to the wide
+ * width, remembering where it was; from anything wider back to that width, or to the
+ * default if it was never narrower (a width that was dragged out and is now being
+ * collapsed has no "before"). `before` is session-only state, deliberately not stored.
+ */
+export function toggleWide(
+  current: number,
+  before: number | null,
+  viewport: number,
+): { width: number; before: number | null } {
+  if (current <= DEFAULT_INSPECTOR) {
+    return { width: clampInspector(WIDE_INSPECTOR, viewport), before: current };
+  }
+  return { width: clampInspector(before ?? DEFAULT_INSPECTOR, viewport), before: null };
+}
+
+/* ------------------------------------------------------------- remembering --- */
+
+/** Where a document type's inspector width is kept: per type, because a page and a
+ * product do not want the same column. Same `folio.editor.` prefix as the rail's. */
+export function inspectorWidthKey(type: string): string {
+  return `folio.editor.inspector-width.${type}`;
+}
+
+/** Where a document type's `Form` choice is kept. */
+export function editorViewKey(type: string): string {
+  return `folio.editor.view.${type}`;
+}
+
+export type EditorView = "split" | "form";
+
+export function isEditorView(raw: string): raw is EditorView {
+  return raw === "split" || raw === "form";
+}
+
+/** A stored width, or null when there is nothing usable in storage: absent, not a
+ * whole number, or outside anything the grip could ever have written. What is in
+ * storage is whatever was typed there, and it must never break the editor. */
+export function parseInspectorWidth(raw: string | null): number | null {
+  if (raw === null || !/^\d{1,5}$/.test(raw)) return null;
+  const width = Number(raw);
+  return width >= MIN_INSPECTOR ? width : null;
 }
 
 /* ---------------------------------------------------------------- the state --- */

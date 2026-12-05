@@ -16,7 +16,13 @@ import {
   editorLayout,
   hasNestedBloks,
   isNarrowedViewport,
-  MAX_INSPECTOR,
+  editorViewKey,
+  inspectorMax,
+  inspectorWidthKey,
+  isEditorView,
+  parseInspectorWidth,
+  toggleWide,
+  WIDE_INSPECTOR,
   menuGroups,
   MIN_INSPECTOR,
   previewFrame,
@@ -574,10 +580,76 @@ describe("viewports", () => {
 
 describe("clampInspector", () => {
   it("holds the bounds and rounds to whole pixels", () => {
-    expect(clampInspector(10)).toBe(MIN_INSPECTOR);
-    expect(clampInspector(9999)).toBe(MAX_INSPECTOR);
-    expect(clampInspector(340.6)).toBe(341);
-    expect(clampInspector(DEFAULT_INSPECTOR)).toBe(DEFAULT_INSPECTOR);
+    expect(clampInspector(10, 1500)).toBe(MIN_INSPECTOR);
+    expect(clampInspector(9999, 1500)).toBe(inspectorMax(1500));
+    expect(clampInspector(340.6, 1500)).toBe(341);
+    expect(clampInspector(DEFAULT_INSPECTOR, 1500)).toBe(DEFAULT_INSPECTOR);
+  });
+});
+
+describe("inspectorMax", () => {
+  it("is half the window on a wide one", () => {
+    expect(inspectorMax(1500)).toBe(750);
+    expect(inspectorMax(1800)).toBe(900);
+  });
+
+  it("keeps the stage and rail a floor while the inspector is a column", () => {
+    expect(inspectorMax(1200)).toBe(600);
+    expect(inspectorMax(1101)).toBe(501);
+  });
+
+  it("is half the window once the inspector overlays, and never under the minimum", () => {
+    expect(inspectorMax(900)).toBe(450);
+    expect(inspectorMax(400)).toBe(MIN_INSPECTOR);
+  });
+
+  it("re-clamps a remembered width when the window shrinks", () => {
+    expect(clampInspector(700, 1500)).toBe(700);
+    expect(clampInspector(700, 1200)).toBe(600);
+  });
+});
+
+describe("toggleWide", () => {
+  it("goes from the default to wide, remembering where it was", () => {
+    expect(toggleWide(DEFAULT_INSPECTOR, null, 1500)).toEqual({
+      width: WIDE_INSPECTOR,
+      before: DEFAULT_INSPECTOR,
+    });
+    expect(toggleWide(300, null, 1500)).toEqual({ width: WIDE_INSPECTOR, before: 300 });
+  });
+
+  it("goes back to the previous width", () => {
+    expect(toggleWide(WIDE_INSPECTOR, 300, 1500)).toEqual({ width: 300, before: null });
+  });
+
+  it("falls back to the default when the wide width was dragged out to, not toggled to", () => {
+    expect(toggleWide(700, null, 1500)).toEqual({ width: DEFAULT_INSPECTOR, before: null });
+  });
+
+  it("is capped by the window", () => {
+    expect(toggleWide(DEFAULT_INSPECTOR, null, 1000).width).toBe(inspectorMax(1000));
+  });
+});
+
+describe("what the editor remembers", () => {
+  it("keys the width and the view per document type, under the editor's prefix", () => {
+    expect(inspectorWidthKey("page")).toBe("folio.editor.inspector-width.page");
+    expect(inspectorWidthKey("post")).not.toBe(inspectorWidthKey("page"));
+    expect(editorViewKey("post")).toBe("folio.editor.view.post");
+    expect(editorViewKey("post")).not.toBe(editorViewKey("page"));
+  });
+
+  it("reads a stored width and refuses anything else", () => {
+    expect(parseInspectorWidth("480")).toBe(480);
+    for (const bad of [null, "", "abc", "12px", "-400", "1e3", "4.5", "100", "999999", "NaN"]) {
+      expect(parseInspectorWidth(bad)).toBeNull();
+    }
+  });
+
+  it("accepts only the two views", () => {
+    expect(isEditorView("form")).toBe(true);
+    expect(isEditorView("split")).toBe(true);
+    expect(isEditorView("wide")).toBe(false);
   });
 });
 

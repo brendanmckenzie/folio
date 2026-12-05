@@ -8,6 +8,25 @@ version is a removal or narrowing of the `exports` surface or of a `createFolio(
 config key. D1 migrations arrive in minor versions and are listed in
 [the schema ledger](UPGRADING.md#the-schema-ledger).
 
+## 1.9.2
+
+A patch release with no migration. It is additive, and rolling back to 1.9.1 is safe.
+
+### Added
+
+- **A wider inspector that remembers its width.** The side panel can now be dragged out to about half the
+  window (it was capped at 640px), is re-clamped when the window shrinks so the page keeps a usable width, and
+  opens at the width you left it, per document type (`folio.editor.inspector-width.<type>` in `localStorage`;
+  a missing or corrupt value falls back to 340px). Double-clicking its edge jumps between the default and a wide
+  column and back, **End** on the focused handle takes it to the widest, and the handle shows a grab cue when
+  hovered or focused.
+- **Form view.** A button beside the Desktop, Tablet and Phone switch hides the page and gives the inspector's
+  fields the main column at a reading width (about 700px, centred). Groups, writing guides, length counters,
+  asset pickers and conditional fields work as they do in the side panel; on a page the block rail stays so
+  blocks can still be picked. Turning it off restores the previous layout and width. The choice is remembered per
+  document type (`folio.editor.view.<type>`), so a site sets Posts to it once. A record with no preview is already
+  a form and does not show the button.
+
 ## 1.9.1
 
 A patch release with no migration. It is additive, and rolling back to 1.9.0 is safe.
