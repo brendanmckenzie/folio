@@ -12,7 +12,7 @@ state on your behalf. The cost of implementing one revision is that a client whi
 *only* speak a handshake-based revision (`2025-11-25` or earlier) cannot connect; it gets
 a `400` naming what would work. Current clients negotiate this automatically.
 
-Twenty tools, eighteen of them an existing v1 route dispatched internally and two (`preview_document` and
+Twenty-three tools, twenty-one of them an existing v1 route dispatched internally and two (`preview_document` and
 `create_upload`) with no route of their own (see
 [`docs/specs/platform/mcp-server.md`](https://github.com/brendanmckenzie/folio/blob/v1.5.0/docs/specs/platform/mcp-server.md) decision 2). So an assistant can do what a person can
 do, an agent's edit appears live in an open editor, and it lands in the activity trail
@@ -33,10 +33,10 @@ Scopes, and what each buys:
 
 | Scope | Tools it unlocks |
 | --- | --- |
-| `content:read` | `get_schema`, `search_documents`, `query_documents`, `get_document`, `check_document`, `list_versions`, `list_field_options` |
+| `content:read` | `get_schema`, `search_documents`, `query_documents`, `get_document`, `check_document`, `list_versions`, `list_schedules`, `list_field_options` |
 | `content:read:draft` | the above, plus `preview_document` |
 | `content:write` | the above, plus `create_document`, `write_content`, `patch_fields`, `move_document`, `duplicate_document`, `restore_version` |
-| `publish` | the reads, plus `publish_document`, `unpublish_document` |
+| `publish` | the reads, plus `publish_document`, `unpublish_document`, `schedule_document`, `cancel_schedule` |
 | `assets:write` | `upload_asset`, `create_upload`, `update_asset`, **and nothing else** |
 | `admin` | everything, including `delete_document` |
 
@@ -304,6 +304,21 @@ An agent with no shell has two other routes through `upload_asset`, giving exact
   site's hosts and preview origin). A site that blocks automated downloads answers the Worker with a refusal; fetch
   the file yourself and use `create_upload`. The screen cannot see where a public name resolves, so it is a guard
   against honest mistakes and not a boundary: a token that may upload may also ask the Worker to fetch any public URL.
+
+## 8. Scheduling a publish or an unpublish
+
+`schedule_document` (`publish` scope) takes `id`, `action` (`publish` or `unpublish`) and `at`.
+**`at` is an ISO-8601 timestamp that includes its UTC offset** (`2026-12-08T09:00:00+11:00`, or
+`2026-12-07T22:00:00Z`) **or epoch milliseconds**. A time with no offset is refused, not guessed at,
+so an agent that has only a local time must say which zone it is in. The time must be in the future and at
+most ten years ahead, and it fires on the first minute-sweep at or after it: up to a minute late, never early.
+
+A publish takes the **draft as it stands when the schedule fires**, not as it stands when the call is made,
+so edits made in between go live. Scheduling again for the same document and action replaces the earlier time,
+a publish and an unpublish can both be pending (a campaign window), and a manual publish does not cancel a
+pending schedule. `cancel_schedule` (`publish` scope) takes `id` and `action` and removes only that one;
+`list_schedules` (`content:read`) answers a document's pending and failed schedules, each with `at` (epoch
+milliseconds, UTC), `status`, `attempts` and `lastError`. A schedule that has fired is no longer listed.
 
 ## See also
 

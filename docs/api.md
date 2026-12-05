@@ -67,6 +67,9 @@ implies nothing at all beyond itself.
 | `POST` | `/api/v1/documents/:id/restore` | `content:write` | `WriteResult` |
 | `POST` | `/api/v1/documents/:id/publish` | `publish` | `{ publishedAt, publishedSyncId, version }` |
 | `POST` | `/api/v1/documents/:id/unpublish` | `publish` | `{ story: DocumentMeta }` |
+| `POST` | `/api/v1/documents/:id/schedule` | `publish` | `Schedule`, `201`. Body `{ action: "publish" or "unpublish", at }`, where `at` is epoch milliseconds or an ISO-8601 string **with an offset** (`2026-12-08T09:00:00+11:00`); a string with no offset is `400`. Replaces the pending schedule for the same document and action. A publish takes the draft as it stands when it fires |
+| `DELETE` | `/api/v1/documents/:id/schedule?action=` | `publish` | `{ deleted: number }`. `action` is required |
+| `GET` | `/api/v1/documents/:id/schedules` | `content:read` | `{ schedules: Schedule[] }`: the document's pending and failed schedules, soonest first |
 | `POST` | `/api/v1/documents/:id/versions` | `publish` | `VersionMeta`, `201` |
 | `GET` | `/api/v1/documents/:id/versions` | `content:read` | `{ versions: VersionMeta[] }` |
 | `GET` | `/api/v1/documents/:id/check` | `content:read` (+`:draft` by default) | `ContentCheckReport` |

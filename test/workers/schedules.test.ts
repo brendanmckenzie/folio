@@ -693,3 +693,74 @@ describe("the schedule routes", () => {
     expect(await rowsOf()).toEqual([]);
   });
 });
+
+describe("the v1 schedule routes (what the MCP tools dispatch to)", () => {
+  const V1 = `${API}/v1`;
+  const post = (path: string, body: unknown) =>
+    SELF.fetch(`${V1}${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it("takes an ISO-8601 time with an offset and epoch ms as the same instant", async () => {
+    const at = Math.floor((Date.now() + 86_400_000) / 1000) * 1000;
+    // The same instant spelled in +11:00, so the conversion is exercised and not just parsed.
+    const offset = new Date(at + 11 * 3_600_000).toISOString().replace("Z", "+11:00");
+
+    const iso = await post("/documents/sty_about/schedule", { action: "publish", at: offset });
+    expect(iso.status).toBe(201);
+    expect((await iso.json<Schedule>()).at).toBe(at);
+
+    const ms = await post("/documents/sty_about/schedule", { action: "publish", at });
+    expect(ms.status).toBe(201);
+    // Replaced, not queued: one pending row per document and action.
+    const listed = await SELF.fetch(`${V1}/documents/sty_about/schedules`);
+    expect((await listed.json<{ schedules: Schedule[] }>()).schedules).toHaveLength(1);
+  });
+
+  it("refuses a time with no offset, a calendar impossibility and a past instant, naming each", async () => {
+    const bare = await post("/documents/sty_about/schedule", {
+      action: "publish",
+      at: "2030-01-01T09:00:00",
+    });
+    expect(bare.status).toBe(400);
+    expect(JSON.stringify(await bare.json())).toMatch(/offset/);
+
+    const impossible = await post("/documents/sty_about/schedule", {
+      action: "publish",
+      at: "2030-02-31T09:00:00+00:00",
+    });
+    expect(impossible.status).toBe(400);
+
+    const past = await post("/documents/sty_about/schedule", {
+      action: "publish",
+      at: "2020-01-01T00:00:00Z",
+    });
+    expect(past.status).toBe(400);
+    expect(JSON.stringify(await past.json())).toMatch(/must be in the future/);
+    expect(await rowsOf()).toEqual([]);
+  });
+
+  it("404s a document that is not there, and cancels one action, leaving the other", async () => {
+    const gone = await post("/documents/sty_nope/schedule", {
+      action: "publish",
+      at: Date.now() + 60_000,
+    });
+    expect(gone.status).toBe(404);
+
+    await post("/documents/sty_about/schedule", { action: "publish", at: Date.now() + 60_000 });
+    await post("/documents/sty_about/schedule", { action: "unpublish", at: Date.now() + 120_000 });
+    const vague = await SELF.fetch(`${V1}/documents/sty_about/schedule`, { method: "DELETE" });
+    expect(vague.status).toBe(400);
+
+    const cancelled = await SELF.fetch(`${V1}/documents/sty_about/schedule?action=publish`, {
+      method: "DELETE",
+    });
+    expect(await cancelled.json()).toEqual({ deleted: 1 });
+    const left = await (await SELF.fetch(`${V1}/documents/sty_about/schedules`)).json<{
+      schedules: Schedule[];
+    }>();
+    expect(left.schedules.map((s) => s.action)).toEqual(["unpublish"]);
+  });
+});

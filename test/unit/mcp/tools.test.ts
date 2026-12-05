@@ -110,14 +110,14 @@ const NOT_TOOLS: readonly string[] = [
 ];
 
 describe("the tool table", () => {
-  it("names twenty tools, each once — eighteen route-backed, and preview_document and create_upload with none", () => {
-    // Eighteen are a `{method, path}` over the v1 app; `preview_document` is
+  it("names twenty-three tools, each once — twenty-one route-backed, and preview_document and create_upload with none", () => {
+    // Twenty-one are a `{method, path}` over the v1 app; `preview_document` is
     // `?_folio=draft` plus a `browser` binding (decisions 5, 5a) and `create_upload`
     // mints a one-time upload URL (spec 48 decision 6): neither has a route —
     // `routes/mcp.ts`'s `tools/call` branches to each before the internal dispatch
-    // the other eighteen share.
-    expect(MCP_TOOLS).toHaveLength(20);
-    expect(new Set(MCP_TOOLS.map((tool) => tool.name)).size).toBe(20);
+    // the other twenty-one share.
+    expect(MCP_TOOLS).toHaveLength(23);
+    expect(new Set(MCP_TOOLS.map((tool) => tool.name)).size).toBe(23);
     const preview = toolByName("preview_document");
     expect(preview?.method).toBeUndefined();
     expect(preview?.path).toBeUndefined();
@@ -125,6 +125,39 @@ describe("the tool table", () => {
       "preview_document",
       "create_upload",
     ]);
+  });
+
+  it("gives the schedule tools a v1 route each, PUBLISH for the writes, and says what `at` takes", () => {
+    const schedule = toolByName("schedule_document");
+    expect([schedule?.method, schedule?.path, schedule?.body]).toEqual([
+      "POST",
+      "/documents/:id/schedule",
+      "json",
+    ]);
+    expect(schedule?.inputSchema.required).toEqual(["id", "action", "at"]);
+    expect(schedule?.inputSchema.properties?.action?.enum).toEqual(["publish", "unpublish"]);
+    // Where the time zone and the draft semantics live: a model reads nothing else.
+    expect(schedule?.inputSchema.properties?.at?.description).toMatch(/offset/);
+    expect(schedule?.inputSchema.properties?.at?.description).toMatch(/epoch milliseconds/);
+    expect(schedule?.description).toMatch(/draft as it stands when the schedule fires/);
+
+    const cancel = toolByName("cancel_schedule");
+    expect([cancel?.method, cancel?.path, cancel?.query, cancel?.body]).toEqual([
+      "DELETE",
+      "/documents/:id/schedule",
+      ["action"],
+      undefined,
+    ]);
+    expect(cancel?.inputSchema.required).toEqual(["id", "action"]);
+
+    const list = toolByName("list_schedules");
+    expect([list?.method, list?.path, list?.need.scope]).toEqual([
+      "GET",
+      "/documents/:id/schedules",
+      "content:read",
+    ]);
+    for (const tool of [schedule, cancel]) expect(tool?.need.scope).toBe("publish");
+    for (const tool of [schedule, cancel, list]) expect(tool?.narrowed).toBeUndefined();
   });
 
   it("dispatches list_field_options to the v1 options route at READ, as a plain GET", () => {
@@ -435,6 +468,7 @@ describe("the tool table", () => {
       get_document: "content:read",
       check_document: "content:read",
       list_versions: "content:read",
+      list_schedules: "content:read",
       list_field_options: "content:read",
       preview_document: "content:read:draft",
       create_document: "content:write",
@@ -445,6 +479,8 @@ describe("the tool table", () => {
       restore_version: "content:write",
       publish_document: "publish",
       unpublish_document: "publish",
+      schedule_document: "publish",
+      cancel_schedule: "publish",
       delete_document: "admin",
       create_upload: "assets:write",
       upload_asset: "assets:write",

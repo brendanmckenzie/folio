@@ -195,6 +195,41 @@
   font-size: var(--text-sm);
 }
 
+/*
+ * A schedule pending on this document. Neutral while it is simply waiting, amber while
+ * it is retrying, red once it will not run unless somebody acts (`schedule-model.ts`'s
+ * `pendingNotes`). The same in-flow band as `.banner`, one line per action.
+ */
+.scheduled {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.scheduledWarn {
+  border-bottom-color: var(--state-warn-border);
+  background: var(--state-warn-bg);
+  color: var(--state-warn-fg);
+}
+
+.scheduledDanger {
+  border-bottom-color: var(--state-danger-border);
+  background: var(--state-danger-bg);
+  color: var(--state-danger-fg);
+}
+
+.scheduledDetail {
+  opacity: 0.85;
+}
+
 .viewbar {
   display: flex;
   align-items: center;

@@ -6,7 +6,7 @@ import type { Presence } from "../../../core/protocol";
 import type { Resolution } from "../../../core/resolve";
 import { type DocumentType, type SchemaIndex, singletonId } from "../../../core/schema";
 import { layerId } from "../../../core/sites";
-import { isLive, type StoryMeta } from "../../../core/story";
+import { isLive, type ScheduleAction, type StoryMeta } from "../../../core/story";
 import type { Blocks } from "../../hooks/useBlocks";
 import { atScope, canPublish, canShare, type Me, scopeName, whyNot } from "../../me";
 import type { StoryStore } from "../../store";
@@ -43,6 +43,9 @@ import {
 } from "./editor-model";
 import { historyWhen } from "./history-model";
 import { bareMount } from "../route";
+import { menuLabel, pendingNotes } from "./schedule-model";
+import { ScheduleDialog } from "./ScheduleDialog";
+import { useDocumentSchedules } from "./useDocumentSchedules";
 import { shareRefusal } from "./share-model";
 import { SharePreview } from "./SharePreview";
 import { useEditor } from "./useEditor";
@@ -268,6 +271,9 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
   const [viewport, setViewport] = useState<Viewport>("Desktop");
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [sharing, setSharing] = useState(false);
+  /** Which schedule the picker is open for, or null. Its own state rather than a
+   * `Confirm`: it is a form, and it carries which of the two actions it is for. */
+  const [scheduling, setScheduling] = useState<ScheduleAction | null>(null);
   /**
    * Which slot the picker is open for. Held here rather than in the rail because
    * `⌘⇧A` can open it too and the rail may be collapsed at the time — the same
@@ -340,6 +346,17 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
   const owner = story.site ? atScope(props.me, story.site) : props.me;
   const mayPublish = canPublish(owner);
   const mayShare = canShare(owner);
+  // A schedule fires and is deleted, so the list is re-read whenever the document's own
+  // publish state moves: a manual publish, an unpublish, or the sweep acting under this tab.
+  const schedules = useDocumentSchedules(
+    props.apiBase,
+    story.id,
+    `${story.state}:${story.publishedAt}:${story.unpublishedAt}`,
+  );
+  const scheduleNotes = pendingNotes(schedules.rows, Date.now());
+  const cancelSchedule = (action: ScheduleAction) => {
+    schedules.cancel(action).catch((e: Error) => props.onNotice(e.message));
+  };
   /*
    * **A live page whose draft is identical to it, still flagged `changed`.**
    *
@@ -729,6 +746,24 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
             label="More publishing actions"
             trigger="▾"
             items={[
+              // Scheduling folds into this menu rather than taking a bar slot: the bar
+              // is full, and a schedule is "publish, later", the same act and the same
+              // gate (`PUBLISH`, as the server's routes). Not tied to `live`: a version
+              // being previewed does not change what a schedule will publish.
+              {
+                id: "schedule-publish",
+                label: menuLabel("publish", schedules.rows),
+                disabled: !mayPublish,
+                reason: whyNot(owner, "publish"),
+                run: () => setScheduling("publish"),
+              },
+              {
+                id: "schedule-unpublish",
+                label: menuLabel("unpublish", schedules.rows),
+                disabled: !mayPublish,
+                reason: whyNot(owner, "publish"),
+                run: () => setScheduling("unpublish"),
+              },
               {
                 id: "unpublish",
                 label: "Unpublish…",
@@ -765,6 +800,38 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
             {banner}
           </p>
         ) : null}
+
+        {/* A pending schedule, and a failed one, in flow under the bar rather than a
+            slot in it. One line each, with its own cancel. `role="status"`, like the
+            banners, so a change is announced. Cancelling is the `PUBLISH` gate again. */}
+        {scheduleNotes.map((note) => (
+          <p
+            className={`${css.scheduled} ${
+              note.tone === "danger"
+                ? css.scheduledDanger
+                : note.tone === "warn"
+                  ? css.scheduledWarn
+                  : ""
+            }`}
+            role="status"
+            key={note.action}
+          >
+            <span>
+              {note.text}
+              {note.detail ? <span className={css.scheduledDetail}> {note.detail}</span> : null}
+            </span>
+            <Button
+              size="sm"
+              variant="subtle"
+              disabled={!mayPublish}
+              reason={whyNot(owner, "publish")}
+              onClick={() => cancelSchedule(note.action)}
+            >
+              {note.attention ? "Dismiss" : "Cancel"}
+              <span className={css.srOnly}> scheduled {note.action}</span>
+            </Button>
+          </p>
+        ))}
 
         {notices.map((notice) => {
           const link = noticeLink(notice, props.mount);
@@ -914,6 +981,15 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
           selfId={props.me.actor?.kind === "user" ? props.me.actor.id : null}
           onClose={() => setSharing(false)}
           onNotice={props.onNotice}
+        />
+      ) : null}
+
+      {scheduling ? (
+        <ScheduleDialog
+          action={scheduling}
+          rows={schedules.rows}
+          onSchedule={schedules.schedule}
+          onClose={() => setScheduling(null)}
         />
       ) : null}
 

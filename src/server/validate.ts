@@ -463,6 +463,55 @@ export const ScheduleBody = v.object(
 export type ScheduleInput = v.InferOutput<typeof ScheduleBody>;
 
 /**
+ * `at` on the versioned route (`POST {base}/api/v1/documents/:id/schedule`), where the
+ * caller is a script or an agent rather than the admin: epoch milliseconds exactly as
+ * `ScheduleBody` takes, **or an ISO-8601 timestamp that carries its own offset**
+ * (`2026-12-08T09:00:00+11:00`, `...Z`), converted here to the same epoch.
+ *
+ * **An offset is required, so a bare `2026-12-08T09:00` is a 400.** Folio stores no
+ * timezone, and a string with no offset would be read in the Worker's zone (UTC), which
+ * is almost never what the caller meant. Whether the instant is in the future is still
+ * `checkScheduleTime`'s answer.
+ */
+const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/i;
+
+/** The year-month-day of an ISO string exists on the calendar (leap years included). */
+function realCalendarDate(iso: string): boolean {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number) as [number, number, number];
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  return probe.getUTCFullYear() === y && probe.getUTCMonth() === m - 1 && probe.getUTCDate() === d;
+}
+
+export const ScheduleApiBody = v.object(
+  {
+    action: SCHEDULE_ACTION,
+    at: v.union(
+      [
+        v.pipe(
+          v.number("must be a number"),
+          v.integer("must be a whole number of milliseconds"),
+          v.minValue(0, "must be 0 or greater"),
+        ),
+        v.pipe(
+          v.string("must be a string"),
+          v.regex(
+            ISO_WITH_OFFSET,
+            "must be an ISO-8601 timestamp with an offset, e.g. 2026-12-08T09:00:00+11:00",
+          ),
+          // `Date.parse` rolls 2030-02-31 over to March rather than refusing it, and a
+          // schedule landing on the wrong day is the failure this route must not have.
+          v.check(realCalendarDate, "is not a real date"),
+          v.transform((iso) => Date.parse(iso)),
+          v.check((ms) => Number.isFinite(ms), "is not a real date"),
+        ),
+      ],
+      "must be epoch milliseconds or an ISO-8601 timestamp with an offset",
+    ),
+  },
+  OBJECT,
+);
+
+/**
  * `POST {base}/api/schedules/run`. Shaped like `MigrateBody` and `ReindexBody`,
  * because it is the same kind of run — batched, resumable, safe to dry-run — so an
  * empty body means "fire the first batch of whatever is due".

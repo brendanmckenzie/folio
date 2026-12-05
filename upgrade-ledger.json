@@ -360,6 +360,13 @@
       "rollback": "safe",
       "migrations": ["0020_upload_tickets.sql"],
       "headings": ["Uploads from an agent's shell (v1.9.0)"]
+    },
+    {
+      "version": "1.9.1",
+      "date": "2026-12-05",
+      "rollback": "safe",
+      "migrations": [],
+      "headings": []
     }
   ]
 }

@@ -49,6 +49,7 @@ const READS = [
   "get_document",
   "check_document",
   "list_versions",
+  "list_schedules",
   "list_field_options",
 ];
 /**
@@ -115,7 +116,13 @@ describe("tools/list, per token scope", () => {
 
   it("publish — publish and unpublish, plus the reads and draft preview it implies, but no writes", () => {
     const offered = named(token("publish"));
-    expect(offered).toEqual([...READS_DRAFT, "publish_document", "unpublish_document"]);
+    expect(offered).toEqual([
+      ...READS_DRAFT,
+      "publish_document",
+      "unpublish_document",
+      "schedule_document",
+      "cancel_schedule",
+    ]);
     for (const name of WRITES) {
       expect([name, offered]).toEqual([name, expect.not.arrayContaining([name])]);
     }
@@ -139,6 +146,8 @@ describe("tools/list, per token scope", () => {
       ...WRITES,
       "publish_document",
       "unpublish_document",
+      "schedule_document",
+      "cancel_schedule",
     ]);
   });
 });
