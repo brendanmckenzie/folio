@@ -588,11 +588,13 @@ pure function in this feature that a Node test could reach that a workers test c
 
 ## Out of scope
 
-- **Admin UI.** Three agents are rebuilding the editor and the screens; the routes are
-  shaped so a screen is obvious, and the surface gets wired separately.
-- **A `{base}/api/v1` schedule surface.** A version segment is a promise, and nothing
-  outside the admin reads this yet. Adding it later is a `v1` route over the same
-  reader.
+- **Admin UI.** *(Landed 2026-12-05 as `editing/schedule-from-editor.md`: the site-wide
+  screen lists and cancels, and the editor's Publish menu creates.)* Three agents were
+  rebuilding the editor and the screens; the routes are shaped so a screen is obvious.
+- **A `{base}/api/v1` schedule surface.** *(Landed 2026-12-05, per document, with the MCP
+  tools: `editing/schedule-from-editor.md` decisions 4 and 5.)* A version segment is a
+  promise, and nothing outside the admin read this at the time. It is a `v1` route over
+  the same reader, as predicted.
 - **Timezone storage.** `at` is epoch ms UTC like every other timestamp here; which
   timezone an editor typed is a rendering concern, and storing it would make the
   column two facts.
@@ -671,7 +673,7 @@ one repo; `pkill -f 'vite/bin/vite.js'` is the narrow form.
 this note predicted: `GET {base}/api/schedules` unfiltered, plus
 `GET {base}/api/stories?ids=` to resolve titles, because `Schedule` deliberately carries
 none. **No route needed adding** — `?story=` was already there for the editor's own top
-bar, which is still owed.
+bar, which landed 2026-12-05 (`editing/schedule-from-editor.md`).
 
 Three things the screen does that this spec did not anticipate, all of them consequences
 of decision 2 rather than new ideas:
@@ -694,6 +696,12 @@ of decision 2 rather than new ideas:
   {base}/api/story/:id/schedule?action=` narrows by action, so a campaign window is two
   rows and cancelling one leaves the other. Left unsaid, an editor cancels the publish
   and leaves a page scheduled to come down having never gone up.
+
+**The sweep re-checks the actor (spec 49, 1.9.1).** A schedule stores who set it, and
+`runSchedules` resolves that again when it falls due: a revoked or expired token (matched by
+`token:<name>`), a user who no longer exists, or one below `publisher` on the story's scope
+fails the row at once, with no retries. Without it a revoked credential's queued work still
+fired, contradicting "revocation is immediate".
 
 **`POST {base}/api/schedules/run` is deliberately not on the screen.** Decision 10 is
 careful that "a cron trigger is the mechanism and this route is not it", and a **Run

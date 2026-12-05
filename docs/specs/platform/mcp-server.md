@@ -706,6 +706,9 @@ reports the schema it must satisfy.
 | `duplicate_document` | `POST /documents/:id/duplicate` | `content:write` |
 | `publish_document` | `POST /documents/:id/publish` | `publish` |
 | `unpublish_document` | `POST /documents/:id/unpublish` | `publish` |
+| `schedule_document` | `POST /documents/:id/schedule` | `publish` |
+| `cancel_schedule` | `DELETE /documents/:id/schedule` | `publish` |
+| `list_schedules` | `GET /documents/:id/schedules` | `content:read` |
 | `restore_version` | `POST /documents/:id/restore` | `content:write` |
 | `list_versions` | `GET /documents/:id/versions` | `content:read` |
 | `delete_document` | `DELETE /documents/:id` | `admin` |

@@ -2685,6 +2685,39 @@ so never use it to decide what to render.
 must still be able to get out, and clearing a flag that grants nothing is safe for
 anyone to do.
 
+## Scheduled publish and unpublish
+
+A document can be set to publish, or to come down, at a future time. At most one of each is
+pending per document, so a publish on Tuesday and an unpublish on Friday is a campaign
+window, and setting the same action again replaces its time. A publish takes the draft **as
+it stands when the schedule fires**, so edits made in between go live, and a manual publish
+does not cancel a pending schedule. The cron sweep (`folio.runSchedules` in your
+`scheduled()` handler) fires it on the first minute at or after the time: never early, up
+to a minute late.
+
+**In the editor**, the `▾` menu beside **Publish** holds **Schedule publish…** and
+**Schedule unpublish…** (they read **Reschedule** while one is pending). The picker takes a
+date and time in your own timezone and repeats the moment beneath it with the zone name, so
+"9:00 am" is never ambiguous. A time in the past, or more than ten years ahead, is refused
+under the field with the dialog still open. A pending schedule shows as a line under the top
+bar ("Publishes Tue 9:00 am") with **Cancel**. One that is retrying shows amber, and one that
+failed three times, or that the sweep never attempted, shows red with the server's error and
+**Dismiss**; the last case usually means the Worker has no cron calling `folio.runSchedules`.
+The editor re-reads the list when a schedule falls due and when you return to the tab, and only
+says the sweep is not running after a read taken well past the due time still shows it waiting.
+A schedule does not outlive the credential that set it: if the token was revoked or expired, or
+the person was removed or lost the publisher role, the sweep does not run it and marks it failed
+at once with that reason.
+Scheduling and cancelling need the **publisher** role (the same as publishing); anyone who can
+read sees the line. The site-wide list is the Schedules screen.
+
+**Over the API and MCP**, `POST {base}/api/v1/documents/:id/schedule` takes
+`{ action, at }`, where `at` is epoch milliseconds or an ISO-8601 string **that includes its
+offset** (`2026-12-08T09:00:00+11:00`); a string with no offset is refused rather than read as
+UTC. `DELETE …/schedule?action=` cancels one action and `GET …/schedules` lists the
+document's. The MCP tools `schedule_document`, `cancel_schedule` and `list_schedules` are
+those routes: the first two need the `publish` scope, the last `content:read`.
+
 ## Redirects
 
 **Internal links never need a redirect.** A link stores the story's `id`, not its
@@ -5969,8 +6002,8 @@ Two surfaces over one set of services.
 
 ## An MCP server, for assistants
 
-`{base}/mcp` is the same content again, for Claude or any other MCP client: twenty
-tools, eighteen of them a v1 route above dispatched internally, so there is no second
+`{base}/mcp` is the same content again, for Claude or any other MCP client: twenty-three
+tools, twenty-one of them a v1 route above dispatched internally, so there is no second
 implementation of the access gate, the validation or the document shape. **Connecting one
 is documented in [`mcp.md`](mcp.md)** — mint a token on the admin's Access
 screen, then one `claude mcp add` command.

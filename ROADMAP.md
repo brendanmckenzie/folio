@@ -679,6 +679,11 @@ The cost of a cron is granularity: a minute at finest, best-effort within it, so
 schedule fires on the first sweep *at or after* its due time. Never early, late by at
 most one tick. A site with nothing scheduled pays one probe of an empty partial index.
 
+**The editor and MCP surfaces landed with spec 49** (`editing/schedule-from-editor.md`):
+scheduling lives in the Publish menu rather than a new bar control, a pending or failed
+schedule is a line under the bar, and `schedule_document`, `cancel_schedule` and
+`list_schedules` are the MCP tools, over three per-document v1 routes.
+
 ### 3. Bulk write endpoints. Done — and the count turned out to be two mechanisms
 
 Shipped as `docs/specs/platform/bulk-writes.md` (spec 20), the second of

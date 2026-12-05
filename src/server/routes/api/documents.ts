@@ -63,6 +63,12 @@ import {
 import { checkpoint, publish, unpublish } from "../../publish";
 import type { FolioRuntime } from "../../runtime";
 import {
+  checkScheduleTime,
+  clearSchedule,
+  listSchedules,
+  setScheduleStatements,
+} from "../../schedules";
+import {
   createStory,
   ensureSingleton,
   pathMiss,
@@ -85,6 +91,8 @@ import {
   parseBody,
   parseOptionalBody,
   RestoreBody,
+  scheduleActionQuery,
+  ScheduleApiBody,
   StoryDuplicateBody,
   StoryPatchBody,
   storyPathParam,
@@ -818,6 +826,57 @@ export function documentRoutes<Env>(rt: FolioRuntime): Hono<FolioEnv<Env>> {
     await unpublish(brandOf(c).publishDeps(bindings, hookCtx(c)), story, actorString(c.var.actor));
     return c.json({ story: meta(await requestUrls(c, rt), await load(c, id, "write")) });
   });
+
+  /**
+   * What is scheduled for one document: at most two rows (one per action), pending or
+   * failed, soonest first. `READ`, like the admin's `GET /schedules?story=`. There is no
+   * site-wide queue here on purpose (`scheduled-publishing.md`, Out of scope).
+   */
+  app.get("/documents/:id/schedules", requireAccess<Env>(rt, READ), async (c) => {
+    const story = await load(c, idParam("id", c.req.param("id")), "read");
+    const page = await listSchedules(c.var.bindings().db, { storyId: story.id, limit: 10 });
+    return c.json({ schedules: page.rows });
+  });
+
+  /**
+   * Schedule a publish or an unpublish, replacing whatever was pending for the same
+   * document and action: the admin's `POST /story/:id/schedule` over the same
+   * `setScheduleStatements`, with an `at` that may also be an ISO-8601 string with an
+   * offset (`ScheduleApiBody`). A publish takes the draft **as it stands when the
+   * schedule fires**, not as it stands now. `PUBLISH`, because scheduling a publish is
+   * publishing with a delay.
+   */
+  app.post("/documents/:id/schedule", requireAccess<Env>(rt, PUBLISH), async (c) => {
+    const bindings = c.var.bindings();
+    const story = await load(c, idParam("id", c.req.param("id")), "write");
+    const body = await parseBody(c.req, ScheduleApiBody);
+    checkScheduleTime(body.at, Date.now());
+    const { schedule, statements } = setScheduleStatements(bindings.db, {
+      storyId: story.id,
+      action: body.action,
+      at: body.at,
+      actor: actorString(c.var.actor),
+    });
+    await bindings.db.batch(statements);
+    return c.json(schedule, 201);
+  });
+
+  /**
+   * Cancel one action's schedule. `?action=` is required, as on the admin route: a
+   * campaign window has two. Answers `{ deleted: n }` and does not 404 for nothing
+   * scheduled or for a document that is gone, but a document outside the request's
+   * scope is still refused.
+   */
+  app.delete(
+    "/documents/:id/schedule",
+    requireAccess<Env>(rt, PUBLISH),
+    fenceStory<Env>(rt, "write", { absent: "pass" }),
+    async (c) => {
+      const id = idParam("id", c.req.param("id"));
+      const action = scheduleActionQuery(c.req.query("action"));
+      return c.json({ deleted: await clearSchedule(c.var.bindings().db, id, action) });
+    },
+  );
 
   /**
    * Copy a document (mirrors `routes/stories.ts:439`'s `/stories/:id/duplicate`).

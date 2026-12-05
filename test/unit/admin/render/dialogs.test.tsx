@@ -1,5 +1,5 @@
 /**
- * The seventeen components under `ui/screens/` that **no route reaches**: the
+ * The eighteen components under `ui/screens/` that **no route reaches**: the
  * dialogs, the two pickers and the shortcut sheet, each opened by an interaction
  * rather than by a URL.
  *
@@ -49,6 +49,7 @@ import { FormDeleteDialog } from "../../../../src/admin/ui/screens/FormDeleteDia
 import { Keys } from "../../../../src/admin/ui/screens/Keys";
 import { MoveDialog } from "../../../../src/admin/ui/screens/MoveDialog";
 import { OneTimeSecretDialog } from "../../../../src/admin/ui/screens/OneTimeSecretDialog";
+import { ScheduleDialog } from "../../../../src/admin/ui/screens/ScheduleDialog";
 import { SharePreview } from "../../../../src/admin/ui/screens/SharePreview";
 import { SiteDialog } from "../../../../src/admin/ui/screens/SiteDialog";
 import { emptyForm } from "../../../../src/admin/ui/screens/sites-model";
@@ -122,6 +123,10 @@ const SURFACES: [name: string, mount: () => React.ReactElement][] = [
         onNotice={noop}
       />
     ),
+  ],
+  [
+    "ScheduleDialog",
+    () => <ScheduleDialog action="publish" rows={[]} onSchedule={asyncNoop} onClose={noop} />,
   ],
   ["AccessInviteDialog", () => <AccessInviteDialog onClose={noop} onInvite={asyncNoop} />],
   ["AccessTokenDialog", () => <AccessTokenDialog onClose={noop} onMint={asyncNoop} />],
@@ -248,12 +253,12 @@ describe("every interaction-only surface mounts", () => {
  *
  * Every `.tsx` directly under `ui/screens/` is in exactly one of three sets — the
  * twenty the route sweep reaches (`ConditionEditor` nested in `FormBuilder`), the
- * two the portal test reaches, and the seventeen above — so a forty-fourth file fails
+ * two the portal test reaches, and the eighteen above — so a forty-seventh file fails
  * here until it is classified.
  * `fields/` is deliberately excluded: those render inside `Inspector`, which the
  * `edit` routes mount, and they have no props of their own to give.
  */
-describe("the forty-five screens are all accounted for", () => {
+describe("the forty-six screens are all accounted for", () => {
   /** Reached by `screens.test.tsx`'s nineteen URLs, directly or nested (`HostPage`: `host-page-render.test.tsx`; `LinkedPanel`: `linked-panel.test.tsx`). */
   const BY_ROUTE = [
     "Access",
@@ -300,7 +305,7 @@ describe("the forty-five screens are all accounted for", () => {
 
     const covered = [...BY_ROUTE, ...BY_PORTAL, ...SURFACES.map(([name]) => name)].sort();
 
-    expect(files.length).toBe(45);
+    expect(files.length).toBe(46);
     expect(covered).toEqual(files);
   });
 });

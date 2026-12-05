@@ -818,6 +818,9 @@ describe("every id loader is a fence", () => {
     ["POST", "/api/v1/documents/:id/publish", "write", "story"],
     ["POST", "/api/v1/documents/:id/versions", "write", "story"],
     ["POST", "/api/v1/documents/:id/unpublish", "write", "story"],
+    ["POST", "/api/v1/documents/:id/schedule", "write", "story"],
+    ["DELETE", "/api/v1/documents/:id/schedule?action=publish", "write", "story"],
+    ["GET", "/api/v1/documents/:id/schedules", "read", "story"],
     ["POST", "/api/v1/documents/:id/restore", "write", "story"],
     ["DELETE", "/api/shares/:id", "write", "share"],
     ["GET", "/api/forms/:id", "read", "form"],
@@ -864,6 +867,7 @@ describe("every id loader is a fence", () => {
     "/api/v1/documents/:id/restore": { versionId: "ver_nothing" },
     "/api/story/:id/restore": { versionId: "ver_nothing" },
     "/api/story/:id/schedule": { action: "publish", at: Date.now() + 3_600_000 },
+    "/api/v1/documents/:id/schedule": { action: "publish", at: Date.now() + 3_600_000 },
     "/api/forms/:id": { label: "Changed" },
     // The content source over the fixture's page type: a body the validator and
     // `checkOptionSources` accept, so what answers is the fence.

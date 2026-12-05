@@ -336,10 +336,12 @@ describe("the v1 route list", () => {
 
   const SINGLE = [
     "DELETE /documents/:id",
+    "DELETE /documents/:id/schedule",
     "GET /assets",
     "GET /documents",
     "GET /documents/:id",
     "GET /documents/:id/check",
+    "GET /documents/:id/schedules",
     "GET /documents/:id/versions",
     "GET /documents/by-path",
     "GET /documents/by-path/:path{.*}",
@@ -354,6 +356,7 @@ describe("the v1 route list", () => {
     "POST /documents/:id/duplicate",
     "POST /documents/:id/publish",
     "POST /documents/:id/restore",
+    "POST /documents/:id/schedule",
     "POST /documents/:id/unpublish",
     "POST /documents/:id/versions",
     "PUT /documents/:id/content",

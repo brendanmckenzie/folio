@@ -271,6 +271,7 @@ const READS = [
   "get_document",
   "check_document",
   "list_versions",
+  "list_schedules",
   "list_field_options",
 ];
 /**
@@ -583,7 +584,13 @@ describe("tools/list", () => {
 
   it("publish — publish, unpublish and the draft preview, and no content write", async () => {
     const offered = await listed(await tokenFor("publish"));
-    expect(offered).toEqual([...READS_DRAFT, "publish_document", "unpublish_document"]);
+    expect(offered).toEqual([
+      ...READS_DRAFT,
+      "publish_document",
+      "unpublish_document",
+      "schedule_document",
+      "cancel_schedule",
+    ]);
   });
 
   /** `IMPLIES` grants `assets:write` no content access at all, which is why it is
@@ -599,7 +606,7 @@ describe("tools/list", () => {
   it("admin — every tool, including delete_document", async () => {
     const offered = await listed(await tokenFor("admin"));
     expect(offered).toContain("delete_document");
-    expect(offered).toHaveLength(20);
+    expect(offered).toHaveLength(23);
   });
 
   /**
@@ -623,7 +630,7 @@ describe("tools/list", () => {
    * has no access control by choice, and MCP is not the place to invent some.
    */
   it("offers every tool on an open deployment, with no credential at all", async () => {
-    expect(await listed(undefined, open)).toHaveLength(20);
+    expect(await listed(undefined, open)).toHaveLength(23);
   });
 
   /** Names the site's own declared types, which is a bounded list of strings
@@ -743,6 +750,87 @@ describe("tools/call", () => {
       reader,
     );
     expect(published.value?.source).toBe("published");
+  });
+
+  /**
+   * The schedule tools over their v1 routes: an ISO string with an offset and epoch
+   * milliseconds name the same instant, the row records `token:<name>`, and the read
+   * tool shows what is pending until the cancel removes it.
+   */
+  it("schedules from an offset timestamp or epoch ms, lists it, and cancels one action", async () => {
+    const { id } = await created();
+    const publisher = await tokenFor("publish");
+    const instant = Date.now() + 3 * 86_400_000;
+    // Whole seconds, so the ISO form round-trips exactly.
+    const at = Math.floor(instant / 1000) * 1000;
+    const iso = new Date(at).toISOString().replace("Z", "+00:00");
+
+    const set = await callTool<{ action: string; at: number; status: string; actor: string }>(
+      "schedule_document",
+      { id, action: "publish", at: iso },
+      publisher,
+    );
+    expect(set.error).toBeUndefined();
+    expect([set.value?.action, set.value?.at, set.value?.status, set.value?.actor]).toEqual([
+      "publish",
+      at,
+      "pending",
+      "token:claude",
+    ]);
+
+    const later = at + 86_400_000;
+    await callTool("schedule_document", { id, action: "unpublish", at: later }, publisher);
+    const listedRows = await callTool<{ schedules: { action: string; at: number }[] }>(
+      "list_schedules",
+      { id },
+      await tokenFor("content:read"),
+    );
+    expect(listedRows.value?.schedules.map((s) => [s.action, s.at])).toEqual([
+      ["publish", at],
+      ["unpublish", later],
+    ]);
+
+    const cancelled = await callTool<{ deleted: number }>(
+      "cancel_schedule",
+      { id, action: "publish" },
+      publisher,
+    );
+    expect(cancelled.value?.deleted).toBe(1);
+    const left = await callTool<{ schedules: { action: string }[] }>(
+      "list_schedules",
+      { id },
+      publisher,
+    );
+    expect(left.value?.schedules.map((s) => s.action)).toEqual(["unpublish"]);
+  });
+
+  it("refuses a time with no offset, a time in the past and a non-publisher, writing nothing", async () => {
+    const { id, headers } = await created();
+    const publisher = await tokenFor("publish");
+    const future = new Date(Date.now() + 86_400_000).toISOString().slice(0, 19);
+    const bare = await callTool(
+      "schedule_document",
+      { id, action: "publish", at: future },
+      publisher,
+    );
+    expect(bare.error?.message).toMatch(/offset/);
+    const past = await callTool(
+      "schedule_document",
+      { id, action: "publish", at: Date.now() - 60_000 },
+      publisher,
+    );
+    expect(past.error?.message).toMatch(/must be in the future/);
+    const writer = await callTool(
+      "schedule_document",
+      { id, action: "publish", at: Date.now() + 86_400_000 },
+      headers,
+    );
+    expect(writer.error?.message).toBe("This token is missing the 'publish' scope.");
+    expect(
+      await env.DB.prepare("select count(*) as n from schedules where story_id = ?")
+        .bind(id)
+        .first<{ n: number }>(),
+    ).toEqual({ n: 0 });
   });
 
   /**

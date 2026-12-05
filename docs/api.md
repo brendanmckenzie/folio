@@ -67,6 +67,9 @@ implies nothing at all beyond itself.
 | `POST` | `/api/v1/documents/:id/restore` | `content:write` | `WriteResult` |
 | `POST` | `/api/v1/documents/:id/publish` | `publish` | `{ publishedAt, publishedSyncId, version }` |
 | `POST` | `/api/v1/documents/:id/unpublish` | `publish` | `{ story: DocumentMeta }` |
+| `POST` | `/api/v1/documents/:id/schedule` | `publish` | `Schedule`, `201`. Body `{ action: "publish" or "unpublish", at }`, where `at` is epoch milliseconds or an ISO-8601 string **with an offset** (`2026-12-08T09:00:00+11:00`); a string with no offset is `400`. Replaces the pending schedule for the same document and action. A publish takes the draft as it stands when it fires |
+| `DELETE` | `/api/v1/documents/:id/schedule?action=` | `publish` | `{ deleted: number }`. `action` is required |
+| `GET` | `/api/v1/documents/:id/schedules` | `content:read` | `{ schedules: Schedule[] }`: the document's pending and failed schedules, soonest first |
 | `POST` | `/api/v1/documents/:id/versions` | `publish` | `VersionMeta`, `201` |
 | `GET` | `/api/v1/documents/:id/versions` | `content:read` | `{ versions: VersionMeta[] }` |
 | `GET` | `/api/v1/documents/:id/check` | `content:read` (+`:draft` by default) | `ContentCheckReport` |
@@ -583,6 +586,14 @@ Revocation is immediate: `DELETE /folio/tokens/:id` sets `revoked_at`, and the n
 request answers `401` — a credential that no longer exists, not one lacking a
 scope. The row is kept rather than deleted so "which token was that, and when did
 we turn it off" stays answerable.
+
+Revocation also reaches work the token queued. A schedule (`POST …/schedule`) records who
+set it, and the sweep re-checks that credential when the schedule falls due: if the token is
+revoked or has expired, the schedule is **not executed** and is marked `failed` with the
+reason, on the first sweep and without retries. It stays listed (`GET …/schedules`, the
+Schedules screen, the editor) until someone dismisses it. A user's schedule is checked the
+same way: deleted, or no longer a publisher on the site, fails it. Tokens are matched by
+name, so give each token its own.
 
 ---
 

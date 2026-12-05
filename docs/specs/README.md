@@ -92,6 +92,7 @@ sequence because the dependency graph is the same one.
 | 46 | [Singleton preview without a host page (`previewRoot` on globals)](content-model/singleton-preview-root.md) | content model | S | 45 | none | owner, 2026-11-18 |
 | 47 | [A record's live URL and "Open preview" (`liveUrl`)](content-model/record-live-url.md) | content model | S | 45 | none | owner, 2026-11-24 |
 | 48 | [MCP uploads without base64 (`create_upload`)](platform/mcp-upload-handoff.md) | platform | M | — | `0020` | owner, 2026-12-02 |
+| 49 | [Scheduling from the editor and from MCP](editing/schedule-from-editor.md) | editing | S | 19, 24 | none | owner, 2026-12-05 |
 
 **48 is done** (built 2026-12-02, v1.9.0): `create_upload`, a one-time upload URL an agent PUTs a file to from its
 shell, and `upload_asset`'s 256 KB `data` cap and `url` alternative. It claims `0020_upload_tickets.sql` and

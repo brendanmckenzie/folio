@@ -39,11 +39,13 @@
  * button calls, so it gets the retained version, the `content_index` write, the
  * `published` hook and Folio's own cache purge without restating any of them.
  */
-import { DEFAULT_SITE, type Registry } from "../core/sites";
+import { DEFAULT_SITE, EMPTY_REGISTRY, type Registry } from "../core/sites";
 import type { Schedule, ScheduleAction, ScheduleStatus, StoryMeta } from "../core/story";
 import type { PurgeIssued } from "./cache-purge";
 import type { HookRunnerCtx } from "./hooks";
 import type { FolioRuntime } from "./runtime";
+import { atLeast, effectiveRole, PUBLISH } from "./auth/roles";
+import { grantMap, userById } from "./auth/users";
 import { FolioError } from "./errors";
 import { publish, type PublishDeps, type StorySelector, unpublish } from "./publish";
 import { type FolioDb, retryRead } from "./db";
@@ -68,6 +70,8 @@ export interface BrandedScheduleDeps {
   db: FolioDb;
   logger?: FolioLogger;
   depsFor: (story: StoryMeta) => Promise<PublishDeps | null>;
+  /** The registry, for the actor re-check; see `actorRefusal`. */
+  registry?: () => Promise<Registry>;
 }
 
 /**
@@ -83,13 +87,18 @@ export function scheduleDeps(
   hookCtx: HookRunnerCtx,
 ): (PublishDeps & { logger?: FolioLogger }) | BrandedScheduleDeps {
   const one = rt.brands.get(null);
-  if (one) return one.publishDeps(bindings, hookCtx);
-  const sites = rt.sites!;
+  const sites = rt.sites;
+  if (one) {
+    const deps = one.publishDeps(bindings, hookCtx);
+    return sites ? { ...deps, registry: () => sites.registry(hookCtx.env) } : deps;
+  }
+  if (!sites) throw new Error("folio: scheduleDeps needs either one brand or a site registry");
   let registry: Promise<Registry> | null = null;
   const built = new Map<string, PublishDeps>();
   return {
     db: bindings.db,
     logger: rt.logger,
+    registry: () => (registry ??= sites.registry(hookCtx.env)),
     depsFor: async (story) => {
       registry ??= sites.registry(hookCtx.env);
       const brand = rt.forScope(await registry, story.site ?? DEFAULT_SITE);
@@ -240,6 +249,8 @@ export async function runSchedules(
      * cron's sweep, which covers every brand.
      */
     scopes?: readonly string[];
+    /** The registry, for the actor re-check. Absent is a deployment with no `sites`. */
+    registry?: () => Promise<Registry>;
   },
   opts: ScheduleRunOptions = {},
 ): Promise<ScheduleRunReport> {
@@ -284,6 +295,13 @@ export async function runSchedules(
 
     try {
       const [workflow, story] = await workflowFor(deps, row);
+      const refusal = await actorRefusal(deps, row, story, now);
+      if (refusal !== null) {
+        // Not retried: a revoked token does not come back, and three sweeps would only
+        // delay the red line the editor and the Schedules screen are waiting to show.
+        report.failed.push(await recordFailure(deps.db, row, refusal, logger, true));
+        continue;
+      }
       if (row.action === "publish") {
         await publish(workflow, story, row.actor);
         report.published.push(row.storyId);
@@ -377,8 +395,9 @@ async function recordFailure(
   row: Schedule,
   reason: string,
   logger: FolioLogger = console,
+  final = false,
 ): Promise<ScheduleFailure> {
-  const attempts = row.attempts + 1;
+  const attempts = final ? MAX_SCHEDULE_ATTEMPTS : row.attempts + 1;
   const givenUp = attempts >= MAX_SCHEDULE_ATTEMPTS;
   const status: ScheduleStatus = givenUp ? "failed" : "pending";
   // Best-effort: a failure to record a failure must not abort the rest of the
@@ -391,6 +410,51 @@ async function recordFailure(
     logger.error(`folio: could not record a failed schedule for ${row.storyId}`, err);
   }
   return { id: row.id, storyId: row.storyId, action: row.action, reason, attempts, givenUp };
+}
+
+/**
+ * **A schedule does not outlive the credential that set it**, so "revocation is
+ * immediate" stays true for work already queued. `row.actor` is the string
+ * `actorString` wrote: a `users.id`, or `token:<name>`. The sweep re-resolves it
+ * the way a request would and answers why it may no longer publish, or null.
+ *
+ * - `token:<name>`: some token of that name is neither revoked nor expired. The row
+ *   stores the name and not the id (the version trail's own convention), so two
+ *   tokens sharing a name are one identity here, and either one keeps it alive.
+ * - a user: the row exists and `PUBLISH`'s role holds on the story's scope
+ *   (`effectiveRole`, the rule `withActor` applies to a request).
+ * - no actor: a row from a script or an older build; it fires, as it always did.
+ */
+async function actorRefusal(
+  deps: { db: FolioDb; registry?: () => Promise<Registry> },
+  row: Schedule,
+  story: StorySelector,
+  now: number,
+): Promise<string | null> {
+  const actor = row.actor;
+  if (actor === null) return null;
+  if (actor.startsWith("token:")) {
+    const name = actor.slice("token:".length);
+    const live = await retryRead(() =>
+      deps.db
+        .prepare(
+          "select 1 as n from api_tokens where name = ? and revoked_at is null and (expires_at is null or expires_at > ?) limit 1",
+        )
+        .bind(name, now)
+        .first(),
+    );
+    return live
+      ? null
+      : `The token '${name}' that set this schedule has been revoked or has expired`;
+  }
+  const user = await retryRead(() => userById(deps.db, actor));
+  if (!user) return "The user who set this schedule no longer exists";
+  const registry = deps.registry ? await deps.registry() : EMPTY_REGISTRY;
+  const meta = typeof story === "string" ? await retryRead(() => storyById(deps.db, story)) : story;
+  const role = effectiveRole(grantMap(user.grants), registry, meta?.site ?? DEFAULT_SITE);
+  return role !== null && atLeast(role, PUBLISH.role)
+    ? null
+    : "The user who set this schedule no longer holds the publish role on this site";
 }
 
 function reasonOf(err: unknown): string {

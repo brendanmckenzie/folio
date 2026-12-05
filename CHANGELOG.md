@@ -8,6 +8,45 @@ version is a removal or narrowing of the `exports` surface or of a `createFolio(
 config key. D1 migrations arrive in minor versions and are listed in
 [the schema ledger](UPGRADING.md#the-schema-ledger).
 
+## 1.9.1
+
+A patch release with no migration. It is additive, and rolling back to 1.9.0 is safe.
+
+### Added
+
+- **Scheduling from the editor** (spec 49). The `▾` menu beside **Publish** gains **Schedule publish…** and
+  **Schedule unpublish…** (**Reschedule** while one is pending), for a publisher. The picker takes a date and time
+  in the editor's timezone, repeats the moment with its zone name, and shows the server's refusal (a past time, or
+  more than ten years ahead) under the field. A pending schedule shows as a line under the top bar with **Cancel**;
+  a retrying one shows amber, and one that failed three times or that the sweep never attempted shows red with the
+  error and **Dismiss**. The top bar gains no control.
+- **Three MCP tools, the twenty-first to twenty-third: `schedule_document`, `cancel_schedule` and `list_schedules`**,
+  over three new v1 routes: `POST /api/v1/documents/:id/schedule`, `DELETE …/schedule?action=` and
+  `GET …/schedules`. `at` is epoch milliseconds or an ISO-8601 string **with an offset**; a string with no offset,
+  or a date that does not exist, is a `400`. A publish takes the draft as it stands when the schedule fires. The
+  writes need the `publish` scope, so a `publish` token's tool list gains two tools and a `content:read` token's
+  gains `list_schedules`.
+
+### Changed
+
+- **A schedule no longer outlives the credential that set it.** When a schedule falls due, the sweep re-checks who
+  set it. If that was an API token that has been revoked or has expired, or a user who no longer exists or no longer
+  holds the publisher role on the document's site, the schedule is not run: it is marked `failed` at once, without
+  retries, with the reason in `lastError`. It shows red in the editor and on the Schedules screen and in
+  `list_schedules`. Previously a revoked token's queued schedules still fired. A token is matched by name, so keep
+  token names distinct.
+- **The editor stays in step with a schedule that fires.** It re-reads the document's schedules when one falls due
+  and when the tab regains focus, so the line clears and the state updates, and it says the schedule sweep is not
+  running only after a read taken past the sweep window still shows the schedule waiting. A fast switch between
+  documents can no longer show the wrong document's schedules.
+- **Clearer `at` errors on the schedule routes.** A date that does not exist (`2029-02-29T00:00:00Z`) now says so,
+  and only a string with no offset is told to add one.
+
+### Breaking changes
+
+None. The `exports` surface and the `createFolio()` keys are unchanged, and the admin's own schedule routes are
+untouched; MCP tools are discovered per session and are not part of the semver contract.
+
 ## 1.9.0
 
 A minor release with one migration, `0020_upload_tickets.sql`, so it carries the D1 migration that minors carry.

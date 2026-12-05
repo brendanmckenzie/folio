@@ -279,6 +279,20 @@ export const MCP_TOOLS: readonly McpTool[] = [
     need: READ,
   },
   {
+    name: "list_schedules",
+    description:
+      "A document's pending and failed schedules: at most one publish and one unpublish, each with `at` (epoch milliseconds, UTC), `status` (`pending`, or `failed` once the attempts are used up), `attempts` and `lastError`. A schedule that has fired is gone from here. Set one with schedule_document and remove one with cancel_schedule.",
+    inputSchema: {
+      type: "object",
+      properties: { id: ID },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    method: "GET",
+    path: "/documents/:id/schedules",
+    need: READ,
+  },
+  {
     name: "list_field_options",
     description:
       "The choices a field offers when it takes them from a host's data (a `select` whose schema entry carries `optionsFrom`): `value` is what to write, `label` is for people. Call this before writing such a field with patch_fields or write_content, which refuse a value the list does not offer. `status` says how fresh the list is.",
@@ -527,6 +541,55 @@ export const MCP_TOOLS: readonly McpTool[] = [
     },
     method: "POST",
     path: "/documents/:id/unpublish",
+    need: PUBLISH,
+  },
+  {
+    name: "schedule_document",
+    description:
+      "Schedule a publish or an unpublish for a future time. A publish takes the draft as it stands when the schedule fires, not as it stands now, so edits made in between go live. Scheduling again for the same document and action replaces the earlier time; a publish and an unpublish can both be pending, which is a campaign window. A manual publish does not cancel a pending schedule. Answers the schedule row. Check it with list_schedules and remove it with cancel_schedule.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: ID,
+        action: {
+          type: "string",
+          enum: ["publish", "unpublish"],
+          description: "What to do when the time arrives.",
+        },
+        at: {
+          type: ["string", "integer"],
+          description:
+            "When to do it, as an ISO-8601 timestamp that includes its UTC offset (`2026-12-08T09:00:00+11:00`, or `2026-12-07T22:00:00Z`) or as epoch milliseconds (UTC). A time with no offset is refused rather than guessed at. It must be in the future and at most ten years ahead. It fires on the first minute-sweep at or after this instant, so it can run up to a minute late and never early.",
+        },
+      },
+      required: ["id", "action", "at"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    path: "/documents/:id/schedule",
+    body: "json",
+    need: PUBLISH,
+  },
+  {
+    name: "cancel_schedule",
+    description:
+      "Cancel a document's pending (or failed) schedule for one action. The other action's schedule is left alone. Answers `{ deleted }`, 0 when nothing was scheduled.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: ID,
+        action: {
+          type: "string",
+          enum: ["publish", "unpublish"],
+          description: "Which of the document's schedules to cancel.",
+        },
+      },
+      required: ["id", "action"],
+      additionalProperties: false,
+    },
+    method: "DELETE",
+    path: "/documents/:id/schedule",
+    query: ["action"],
     need: PUBLISH,
   },
   {
