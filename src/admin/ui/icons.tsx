@@ -342,6 +342,16 @@ export const DESKTOP_ICON: ReactElement = svg(
   </>,
 );
 
+/** A document page of stacked field rows: the Form view toggle. */
+export const FORM_ICON: ReactElement = svg(
+  <>
+    <rect x="5" y="3.5" width="14" height="17" rx="2" />
+    <path d="M8.5 8h7" />
+    <path d="M8.5 12h7" />
+    <path d="M8.5 16h4" />
+  </>,
+);
+
 export const TABLET_ICON: ReactElement = svg(
   <>
     <rect x="6" y="3.5" width="12" height="17" rx="2" />

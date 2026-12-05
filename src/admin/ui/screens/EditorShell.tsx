@@ -14,7 +14,8 @@ import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { Dialog } from "../Dialog";
 import { EmptyState } from "../EmptyState";
-import { UNDO_ICON, REDO_ICON, DESKTOP_ICON, TABLET_ICON, PHONE_ICON } from "../icons";
+import { UNDO_ICON, REDO_ICON, DESKTOP_ICON, TABLET_ICON, PHONE_ICON, FORM_ICON } from "../icons";
+import { useRememberedString } from "../remembered";
 import { Menu, type MenuItem } from "../Menu";
 import { BlockRail } from "./BlockRail";
 import { stateTone } from "./content-rows";
@@ -34,7 +35,12 @@ import {
   paneLabel,
   paneUnavailable,
   isNarrowedViewport,
-  MAX_INSPECTOR,
+  inspectorMax,
+  inspectorWidthKey,
+  editorViewKey,
+  isEditorView,
+  parseInspectorWidth,
+  toggleWide,
   MIN_INSPECTOR,
   publishStatus,
   statusChip,
@@ -347,7 +353,11 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
     inspectorCollapsed: props.inspectorCollapsed,
   });
 
-  const width = useInspectorWidth();
+  const width = useInspectorWidth(story.type);
+  // `Form`, remembered per document type so a site sets Posts to it once. Meaningless
+  // where the layout is already a form (no preview to hide), so it is ignored there.
+  const view = useRememberedString(editorViewKey(story.type), "split", isEditorView);
+  const showForm = layout.form || view.value === "form";
   const viewing = editor.versions.viewing;
   const live = editor.versions.source.mode === "live";
   // Publishing is a role on the scope that **owns** the page, not the one being shown.
@@ -552,7 +562,7 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
     versions: editor.versions,
     versionTrail: editor.versionTrail,
     onNotice: props.onNotice,
-    form: layout.form,
+    form: showForm,
     historyOpen: props.historyOpen ?? false,
     onCloseHistory: () => props.onCloseHistory?.(),
     adding,
@@ -647,7 +657,7 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
           {layout.form ? null : (
             <>
               <span className={css.divider} aria-hidden="true" />
-              <fieldset className={css.viewports}>
+              <fieldset className={css.viewports} disabled={showForm}>
                 <legend className={css.srOnly}>Preview width</legend>
                 {VIEWPORT_NAMES.map((name) => (
                   <button
@@ -663,6 +673,19 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
                   </button>
                 ))}
               </fieldset>
+              {/* Beside the widths and not in their group: it is not a fourth width, it
+                  is the other layout. On, the page is hidden and the fields take the
+                  column, which is why the three are disabled while it is. */}
+              <button
+                type="button"
+                className={`${css.formToggle} ${view.value === "form" ? css.segmentOn : ""}`}
+                aria-pressed={view.value === "form"}
+                aria-label="Form view"
+                title="Form view: the fields at a reading width, with no preview"
+                onClick={() => view.set(view.value === "form" ? "split" : "form")}
+              >
+                {FORM_ICON}
+              </button>
             </>
           )}
 
@@ -810,7 +833,7 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
             />
           </div>
 
-          {props.inspectorCollapsed && !layout.form ? (
+          {props.inspectorCollapsed && !showForm ? (
             <Button
               size="sm"
               variant="subtle"
@@ -939,11 +962,13 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
           </div>
         ) : null}
 
-        {layout.form ? (
+        {showForm ? (
           // No stage at all, and not a stage apologising for having nothing in it:
           // a record's fields *are* the screen, at a measure prose can be read at.
           <div className={css.form}>
-            <div className={css.formInner}>{inspectorNode}</div>
+            <div className={layout.form ? css.formInner : `${css.formInner} ${css.formInnerWide}`}>
+              {inspectorNode}
+            </div>
           </div>
         ) : (
           <div
@@ -979,7 +1004,7 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
         )}
       </div>
 
-      {layout.form || !layout.inspector ? null : (
+      {showForm || !layout.inspector ? null : (
         <>
           <InspectorGrip width={width} />
           <aside className={css.inspector} aria-label="Inspector">
@@ -1127,57 +1152,118 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
 
 interface InspectorWidth {
   value: number;
+  /** The widest it may be in this window, for the grip's `aria-valuemax`. */
+  max: number;
   set: (next: number) => void;
   reset: () => void;
+  /** Default to wide and back, remembering the width it came from. */
+  toggleWide: () => void;
   begin: () => void;
 }
 
 /**
- * The inspector's width, dragged or typed.
+ * The inspector's width, dragged or typed, and remembered per document type.
  *
  * The listeners are on the window rather than on the grip, and that is the part
  * worth stating: the iframe swallows every pointer event the moment the cursor
  * crosses into it, which during a leftward drag is immediately. `user-select` and
  * `pointer-events` are suppressed on the body for the duration for the same
  * reason.
+ *
+ * What is held is the *preference*, and what is drawn is that preference clamped to
+ * the window it is in (`inspectorMax`), re-derived on resize: a width chosen on a wide
+ * monitor must not eat the stage on a laptop, and must come back when the window does.
+ * A drag writes storage once, when it ends, rather than on every pointer move.
  */
-function useInspectorWidth(): InspectorWidth {
-  const [value, setValue] = useState(DEFAULT_INSPECTOR);
+function useInspectorWidth(type: string): InspectorWidth {
+  const key = inspectorWidthKey(type);
+  const [pref, setPref] = useState(() => readWidth(key));
+  const [viewport, setViewport] = useState(() => window.innerWidth);
   const dragging = useRef(false);
+  const latest = useRef(pref);
+  latest.current = pref;
+  const before = useRef<number | null>(null);
+
+  // The shell does not remount between documents, so a different type is a re-read.
+  useEffect(() => {
+    setPref(readWidth(key));
+    before.current = null;
+  }, [key]);
+
+  const persist = useCallback(
+    (width: number) => {
+      try {
+        localStorage.setItem(key, String(width));
+      } catch {
+        // It still resized; it just will not be that wide next time.
+      }
+    },
+    [key],
+  );
 
   useEffect(() => {
     const move = (e: PointerEvent) => {
       if (!dragging.current) return;
       // Measured from the right edge, because that is the edge the inspector is
       // pinned to: anything else drifts as the window resizes mid-drag.
-      setValue(clampInspector(window.innerWidth - e.clientX));
+      setPref(clampInspector(window.innerWidth - e.clientX, window.innerWidth));
     };
     const stop = () => {
       if (!dragging.current) return;
       dragging.current = false;
       document.body.style.removeProperty("cursor");
       document.body.style.removeProperty("user-select");
+      // The drag's own last `setPref` has been committed by now, and `latest` is
+      // refreshed on that render; a pointerup is a separate task from it.
+      persist(latest.current);
     };
+    const resize = () => setViewport(window.innerWidth);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
     window.addEventListener("pointercancel", stop);
+    window.addEventListener("resize", resize);
     return () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
       window.removeEventListener("pointercancel", stop);
+      window.removeEventListener("resize", resize);
     };
-  }, []);
+  }, [persist]);
+
+  const value = clampInspector(pref, viewport);
+  const commit = (next: number) => {
+    const width = clampInspector(next, viewport);
+    setPref(width);
+    persist(width);
+  };
 
   return {
     value,
-    set: (next) => setValue(clampInspector(next)),
-    reset: () => setValue(DEFAULT_INSPECTOR),
+    max: inspectorMax(viewport),
+    set: commit,
+    reset: () => {
+      before.current = null;
+      commit(DEFAULT_INSPECTOR);
+    },
+    toggleWide: () => {
+      const next = toggleWide(value, before.current, viewport);
+      before.current = next.before;
+      commit(next.width);
+    },
     begin: () => {
       dragging.current = true;
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
     },
   };
+}
+
+function readWidth(key: string): number {
+  try {
+    return parseInspectorWidth(localStorage.getItem(key)) ?? DEFAULT_INSPECTOR;
+  } catch {
+    return DEFAULT_INSPECTOR;
+  }
 }
 
 function InspectorGrip({ width }: { width: InspectorWidth }) {
@@ -1198,7 +1284,8 @@ function InspectorGrip({ width }: { width: InspectorWidth }) {
       aria-orientation="vertical"
       aria-valuenow={width.value}
       aria-valuemin={MIN_INSPECTOR}
-      aria-valuemax={MAX_INSPECTOR}
+      aria-valuemax={width.max}
+      title="Drag to resize, double-click to widen"
       tabIndex={0}
       onPointerDown={width.begin}
       onKeyDown={(e) => {
@@ -1208,10 +1295,11 @@ function InspectorGrip({ width }: { width: InspectorWidth }) {
         if (e.key === "ArrowLeft") width.set(width.value + step);
         else if (e.key === "ArrowRight") width.set(width.value - step);
         else if (e.key === "Home") width.reset();
+        else if (e.key === "End") width.set(width.max);
         else return;
         e.preventDefault();
       }}
-      onDoubleClick={width.reset}
+      onDoubleClick={width.toggleWide}
     />
   );
 }

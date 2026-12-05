@@ -746,13 +746,15 @@ tail for the occasional pull quote or image. An FAQ is the same pattern with
 `references({ types: ['question'] })` on the root, or a `blocks(['faqItem'])` slot if
 editors should reorder answers inline.
 
-**The editor is the honest caveat.** A routed type opens with the stage and the
-inspector, so a long body is written in the side panel — 340px to start, resizable
-to 640, which is a readable measure but not a writing desk. Records already get the
-centred form because they have nothing to preview; letting a routed type opt into
-that layout (`DocumentType.editor: 'form'`, with a toggle back to the stage) is a
-small follow-up on the roadmap, and draft mode is how you read the page in its real
-layout meanwhile.
+**The editor and a long body.** A routed type opens with the stage and the
+inspector, and the inspector is a side panel: 340px to start, but drag its edge (or
+double-click it to jump between the default and a wide column) up to about half the
+window, and Folio remembers the width per document type. For a field-heavy type the
+top bar's **Form view** button hides the page and gives the fields the main column at
+a reading width, and that choice is remembered per type too, so a site sets Posts to
+it once. On a page the block rail stays beside the form, so picking a block there
+edits its fields in the column; the preview and its Desktop, Tablet and Phone switch
+are what step aside. Draft mode is still how you read the page in its real layout.
 
 **Search.** `richtext` cannot be `indexed`, so the body is not filterable through
 `content_index` — `title` and `published` are, and that is what an archive page
@@ -1817,6 +1819,9 @@ previewing it inside whichever page references it is ambiguous the moment two pa
 reference it differently. A singleton is previewed through its own `previewPath`
 or `previewRoot` with `&as=` (Globals, above), and its own block renders it, so it
 never sets `resolution.record`.
+A record that has a preview pane gets the same form with the **Form view** button
+(top bar, beside the preview widths), which is remembered per record type; a record with no
+preview is already a form, so the button is not drawn.
 Publish, History, undo, presence and multiplayer are unchanged either way; none of
 them ever depended on there being a preview. A record whose root has a `blocks` field still
 shows the block tree, so "a person with a list of accreditations" works exactly

@@ -63,6 +63,7 @@ Open <http://localhost:5173/folio/login> and enter the address the scaffolder se
 ## For editors
 
 - **Edit the real page.** Your site renders in an iframe; click any block to select it and change it in place. Edits apply optimistically and stream to the preview without a reload.
+- **Room for long fields.** Drag the inspector wider (up to half the window, remembered per document type) or switch to **Form view** to hide the page and edit the fields in a centred column.
 - **Work together.** Cursors, selections and presence across the site, with per-user undo.
 - **Draft and published are separate.** Browse the real site from its drafts, send a reviewer a share link that needs no account, and schedule a publish or unpublish.
 - **Nothing is lost.** Every document has a history with versions, restore, minimal diffs and an activity trail.
