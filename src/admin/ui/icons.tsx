@@ -309,3 +309,49 @@ export const LOCK_ICON: ReactElement = svg(
     <path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" />
   </>,
 );
+
+/**
+ * The editor bar's marks: undo, redo and the three preview widths. **Not in `ICONS`**,
+ * for `LOCK_ICON`'s reason: they are controls, not destinations, and the nav's closed
+ * set should not grow a drawing it can never show. Each button names itself (an
+ * `aria-label`), because the glyph is `aria-hidden`.
+ *
+ * Undo and redo are mirror images, drawn as one: a hook arrow, so the pair cannot drift
+ * apart in weight. The widths are a wide screen on a stand, a tablet in portrait and a
+ * phone, each narrower than the last, which is the whole of what tells them apart at 16px.
+ */
+export const UNDO_ICON: ReactElement = svg(
+  <>
+    <path d="M9 5 4.5 9.5 9 14" />
+    <path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3" />
+  </>,
+);
+
+export const REDO_ICON: ReactElement = svg(
+  <>
+    <path d="m15 5 4.5 4.5L15 14" />
+    <path d="M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3" />
+  </>,
+);
+
+export const DESKTOP_ICON: ReactElement = svg(
+  <>
+    <rect x="3.5" y="4.5" width="17" height="11" rx="2" />
+    <path d="M9 20h6" />
+    <path d="M12 15.5V20" />
+  </>,
+);
+
+export const TABLET_ICON: ReactElement = svg(
+  <>
+    <rect x="6" y="3.5" width="12" height="17" rx="2" />
+    <path d="M11 17.25h2" />
+  </>,
+);
+
+export const PHONE_ICON: ReactElement = svg(
+  <>
+    <rect x="8" y="3.5" width="8" height="17" rx="2" />
+    <path d="M11.25 17.25h1.5" />
+  </>,
+);

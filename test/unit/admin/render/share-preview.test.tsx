@@ -1,6 +1,6 @@
 /**
- * "Share a preview" as a person meets it: the button's three states in the editor's
- * top bar, and the dialog's one-time display of the link.
+ * "Share a preview" as a person meets it: the menu item's three states in the editor's
+ * Preview menu, and the dialog's one-time display of the link.
  */
 import { fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
@@ -12,9 +12,14 @@ import { ADMIN, API, mountAt, OPEN, VIEWER } from "./fixture";
 
 const EDITOR: Me = { ...ADMIN, actor: { ...ADMIN.actor, role: "editor" } as Me["actor"] };
 
-const button = () => screen.getByRole("button", { name: "Share a preview" }) as HTMLButtonElement;
+/** Share lives in the bar's Preview menu; opening it is part of finding the item. */
+const button = () => {
+  const trigger = screen.getByRole("button", { name: "Preview" });
+  if (trigger.getAttribute("aria-expanded") !== "true") fireEvent.click(trigger);
+  return screen.getByRole("menuitem", { name: /Share a preview/ }) as HTMLButtonElement;
+};
 
-describe("the Share a preview button", () => {
+describe("the Share a preview item", () => {
   it("is enabled on a routed page for someone who may publish", async () => {
     await mountAt("/folio/edit/sty_home", ADMIN);
     expect(button().disabled).toBe(false);

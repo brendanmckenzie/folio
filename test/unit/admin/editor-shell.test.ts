@@ -21,6 +21,7 @@ import {
   MIN_INSPECTOR,
   previewFrame,
   publishStatus,
+  statusChip,
   type RailAddRow,
   type RailBlokRow,
   railRows,
@@ -738,6 +739,42 @@ const delta = (total: number, over: Partial<Delta> = {}): Delta => ({
   locales: [],
   total,
   ...over,
+});
+
+describe("statusChip", () => {
+  const chip = (state: StoryMeta["state"], status: ReturnType<typeof publishStatus>) =>
+    statusChip(state, status);
+
+  it("words a never-published draft as Draft and Saved, not Not published yet", () => {
+    expect(chip("draft", publishStatus(true, 0, false, false, null))).toEqual({
+      publish: "Draft",
+      detail: "Saved",
+      clickable: false,
+    });
+  });
+
+  it("keeps Unpublished for a withdrawn page", () => {
+    expect(chip("unpublished", publishStatus(true, 0, true, false, delta(0))).publish).toBe(
+      "Unpublished",
+    );
+  });
+
+  it("reads a live page identical to its publish as Published and Saved", () => {
+    expect(chip("live", publishStatus(true, 0, true, true, delta(0)))).toMatchObject({
+      publish: "Published",
+      detail: "Saved",
+    });
+  });
+
+  it("keeps the save state while it is in flight, and the counted label with its click", () => {
+    expect(chip("live", publishStatus(true, 2, true, true, delta(0))).detail).toBe("Saving…");
+    expect(chip("live", publishStatus(false, 0, true, true, delta(0))).detail).toBe("Connecting…");
+    expect(chip("changed", publishStatus(true, 0, true, false, delta(3)))).toEqual({
+      publish: "Published",
+      detail: "3 unpublished changes",
+      clickable: true,
+    });
+  });
 });
 
 // unpublished-changes.md's phase 1, step 3: the editor's publish state machine,

@@ -20,6 +20,14 @@ A patch release with no migration. It is additive, and rolling back to 1.9.0 is 
   more than ten years ahead) under the field. A pending schedule shows as a line under the top bar with **Cancel**;
   a retrying one shows amber, and one that failed three times or that the sweep never attempted shows red with the
   error and **Dismiss**. The top bar gains no control.
+- **The editor's top bar, decluttered.** The same controls, regrouped: Undo and Redo and the Desktop, Tablet and
+  Phone switch are icon buttons with names and tooltips (the shortcuts, **⌘Z** and **⇧⌘Z**, are in the tooltip),
+  editing tools on the left and the viewport beside them. On the right, the publish state badge and the save
+  state line become one chip (**Draft · Saved**, **Published · 3 unpublished changes**; the count still opens the
+  comparison), **Open preview**, **View live** and **Share a preview** are one **Preview ▾** menu, and the **▾**
+  is now the attached half of a split **Publish** button. The document's title is no longer repeated in the bar
+  (the breadcrumb has it, and the bar's group is named for it). A narrow window wraps the bar onto a second line
+  instead of clipping it. Every control keeps its permission gate and its reason.
 - **Three MCP tools, the twenty-first to twenty-third: `schedule_document`, `cancel_schedule` and `list_schedules`**,
   over three new v1 routes: `POST /api/v1/documents/:id/schedule`, `DELETE …/schedule?action=` and
   `GET …/schedules`. `at` is epoch milliseconds or an ISO-8601 string **with an offset**; a string with no offset,

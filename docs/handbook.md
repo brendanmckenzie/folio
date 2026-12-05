@@ -1824,7 +1824,7 @@ like a page's body.
 
 **"View live" and "Open preview" for a record.** A record has no Folio path, so it has no
 `url`, and unlike a page's, the editor shows no "View live" for it unless the host asks.
-Two controls fill the gap, in form mode and with a preview pane alike:
+Two items in the top bar's **Preview ▾** menu fill the gap, in form mode and with a preview pane alike:
 
 - **View live** appears when the `createFolio` config has a `liveUrls` entry for its type, a function of the
   record's **published** fields that answers a same-site path, or null for none:
@@ -2666,11 +2666,11 @@ cookie, which drafts exactly the story that link granted and no other. The flag 
 the authority are separate on purpose: an editor is signed in all day and should
 not see drafts of every page they visit until they ask.
 
-An editor with publish rights makes a share link from **Share a preview**, beside
-Publish in the editor's top bar: a note, a lifetime of 1 to 90 days (7 by default),
+An editor with publish rights makes a share link from **Share a preview** in the editor's
+**Preview ▾** menu, beside Publish in the top bar: a note, a lifetime of 1 to 90 days (7 by default),
 and the link shown once with a copy button. The same dialog lists the page's live
 links with how often each was opened, and revokes them. A record or singleton has no
-page, so the button is disabled there.
+page, so the menu item is disabled there.
 
 `READ_DRAFT` is a **viewer**-level gate, so every signed-in account can enter draft
 mode. That matches the admin, where a viewer can already open any draft in preview.

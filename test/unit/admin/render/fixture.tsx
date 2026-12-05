@@ -361,7 +361,10 @@ function bodyFor(url: string): unknown {
   // state — without it every `edit` route mounts "no such document", which passes
   // a smoke test while covering none of the editor.
   if (path === `${API}/stories` && query.includes("ids=")) {
-    return { ...EMPTY_PAGE, rows: [query.includes("sng_") ? GLOBAL : STORY] };
+    return {
+      ...EMPTY_PAGE,
+      rows: [query.includes("sng_") ? GLOBAL : query.includes("sty_ada") ? RECORD : STORY],
+    };
   }
   // The boot's third request, and the only source of a global's row.
   if (path === `${API}/documents` && query.includes("kind=singleton")) {

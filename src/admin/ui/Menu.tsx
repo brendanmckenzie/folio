@@ -22,6 +22,9 @@ interface Props {
   label?: string;
   align?: "start" | "end";
   items: readonly MenuItem[];
+  /** Added to the trigger, for a caller that draws it as part of something else (the
+   * editor's split Publish button). The caller out-specifies `.trigger` itself. */
+  triggerClass?: string;
 }
 
 /**
@@ -33,7 +36,7 @@ interface Props {
  * same shape. An action declared once can appear in a menu, in the palette and
  * behind a shortcut without being written three times.
  */
-export function Menu({ trigger, label, align = "end", items }: Props) {
+export function Menu({ trigger, label, align = "end", items, triggerClass }: Props) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const box = useRef<HTMLDivElement>(null);
@@ -97,7 +100,7 @@ export function Menu({ trigger, label, align = "end", items }: Props) {
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`${css.trigger} ${open ? css.triggerOpen : ""}`}
+        className={`${css.trigger} ${open ? css.triggerOpen : ""} ${triggerClass ?? ""}`}
         onClick={() => {
           setActive(-1);
           setOpen((v) => !v);

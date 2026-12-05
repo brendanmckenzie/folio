@@ -16,6 +16,8 @@ interface Props {
   /** Tabular numerals, for a count that must not jitter as it changes. */
   numeric?: boolean;
   title?: string;
+  /** Shrinks with ellipsis instead of holding its width, for a badge in a crowded row. */
+  fit?: boolean;
   children: ReactNode;
 }
 
@@ -28,11 +30,17 @@ interface Props {
  * state of new content, not a warning — which is the one deliberate change to
  * the state palette the review argued for.
  */
-export function Badge({ tone = "neutral", mono, numeric, title, children }: Props) {
+export function Badge({ tone = "neutral", mono, numeric, title, fit, children }: Props) {
   return (
     <span
       title={title}
-      className={[css.badge, css[tone], mono ? css.mono : "", numeric ? css.numeric : ""].join(" ")}
+      className={[
+        css.badge,
+        css[tone],
+        mono ? css.mono : "",
+        numeric ? css.numeric : "",
+        fit ? css.fit : "",
+      ].join(" ")}
     >
       {children}
     </span>
