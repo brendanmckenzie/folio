@@ -2703,6 +2703,11 @@ under the field with the dialog still open. A pending schedule shows as a line u
 bar ("Publishes Tue 9:00 am") with **Cancel**. One that is retrying shows amber, and one that
 failed three times, or that the sweep never attempted, shows red with the server's error and
 **Dismiss**; the last case usually means the Worker has no cron calling `folio.runSchedules`.
+The editor re-reads the list when a schedule falls due and when you return to the tab, and only
+says the sweep is not running after a read taken well past the due time still shows it waiting.
+A schedule does not outlive the credential that set it: if the token was revoked or expired, or
+the person was removed or lost the publisher role, the sweep does not run it and marks it failed
+at once with that reason.
 Scheduling and cancelling need the **publisher** role (the same as publishing); anyone who can
 read sees the line. The site-wide list is the Schedules screen.
 

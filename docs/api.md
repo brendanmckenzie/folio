@@ -587,6 +587,14 @@ request answers `401` — a credential that no longer exists, not one lacking a
 scope. The row is kept rather than deleted so "which token was that, and when did
 we turn it off" stays answerable.
 
+Revocation also reaches work the token queued. A schedule (`POST …/schedule`) records who
+set it, and the sweep re-checks that credential when the schedule falls due: if the token is
+revoked or has expired, the schedule is **not executed** and is marked `failed` with the
+reason, on the first sweep and without retries. It stays listed (`GET …/schedules`, the
+Schedules screen, the editor) until someone dismisses it. A user's schedule is checked the
+same way: deleted, or no longer a publisher on the site, fails it. Tokens are matched by
+name, so give each token its own.
+
 ---
 
 ## Not in `v1`

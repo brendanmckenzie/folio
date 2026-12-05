@@ -352,8 +352,11 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
     props.apiBase,
     story.id,
     `${story.state}:${story.publishedAt}:${story.unpublishedAt}`,
+    props.onStoryChanged,
   );
-  const scheduleNotes = pendingNotes(schedules.rows, Date.now());
+  // Judged as of the last read, so a schedule is never called overdue off a list that
+  // was read before it was due.
+  const scheduleNotes = pendingNotes(schedules.rows, Math.min(Date.now(), schedules.readAt));
   const cancelSchedule = (action: ScheduleAction) => {
     schedules.cancel(action).catch((e: Error) => props.onNotice(e.message));
   };

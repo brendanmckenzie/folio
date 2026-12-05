@@ -697,6 +697,12 @@ of decision 2 rather than new ideas:
   rows and cancelling one leaves the other. Left unsaid, an editor cancels the publish
   and leaves a page scheduled to come down having never gone up.
 
+**The sweep re-checks the actor (spec 49, 1.9.1).** A schedule stores who set it, and
+`runSchedules` resolves that again when it falls due: a revoked or expired token (matched by
+`token:<name>`), a user who no longer exists, or one below `publisher` on the story's scope
+fails the row at once, with no retries. Without it a revoked credential's queued work still
+fired, contradicting "revocation is immediate".
+
 **`POST {base}/api/schedules/run` is deliberately not on the screen.** Decision 10 is
 careful that "a cron trigger is the mechanism and this route is not it", and a **Run
 now** button in an editor's UI would make the exception look like the mechanism. Its

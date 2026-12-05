@@ -99,6 +99,17 @@ the tools are offered to `publish` and `admin` tokens only). The read is `READ`,
 `GET /schedules`. `schedule_document` and `cancel_schedule` are not `narrowed`: the route
 refuses an under-scoped call itself.
 
+**A schedule does not outlive the credential that set it.** The row stores its actor (a
+user id, or `token:<name>`), and the sweep re-resolves it when the schedule falls due:
+a token that is revoked or expired, a user who no longer exists, or one whose effective
+role on the story's scope is below `publisher`, fails the schedule instead of running it.
+It is a non-retrying failure (`attempts` goes straight to the cap), so it is red on the
+first sweep. This keeps "revocation is immediate" true of work already queued, and it
+matters most for tokens, which this spec makes the advertised way for agents to schedule.
+A token is matched by name (the activity trail's own key), so a live token that shares the
+name of a revoked one keeps its schedules alive; names are not unique, and token names for
+agents should be.
+
 ## Wire & schema changes
 
 ### New routes
@@ -150,14 +161,31 @@ AND list_schedules shows it and cancel_schedule removes only the named action
 2. Three rows in `mcp/tools.ts`.
 3. `admin/ui/screens`: `schedule-model.ts`, `useDocumentSchedules.ts`, `ScheduleDialog.tsx`,
    and the menu items, the lines and the dialog in `EditorShell.tsx`.
-4. Tests, docs, and the release bump (1.10.0, no migration).
+4. Tests, docs, and the release bump (1.9.1, no migration).
 
 ## Edge cases
 
 - **A manual publish while a schedule is pending** → the schedule survives
   (`scheduled-publishing.md` decision 5) and the line stays.
-- **A schedule fires while the editor is open** → the row is deleted by the sweep; the
-  editor re-reads when the story's state changes and the line goes.
+- **A schedule fires while the editor is open** → the sweep deletes the row and emits no
+  event the scheduler's own tab acts on (an unpublish emits none at all, and a publish's
+  is ignored by the tab of the person who set it). So the editor re-reads the list on its
+  own: at the schedule's time plus 5 seconds, again at 30 seconds, again just past the
+  90-second sweep window, and whenever the tab regains focus or visibility. When a row
+  that was pending is gone, the document's own state is re-read too, so the state chip
+  and the line change together.
+- **Overdue is judged only from a fresh read** → "has not run, nothing is running the
+  schedule sweep" is shown only when a read taken after the 90-second window still lists
+  the row as pending with no attempt made. A list read before the time passed is never
+  called overdue, however long ago that was by the clock.
+- **Switching documents with a read in flight** → the newest request wins, so a slow
+  answer for the document just left cannot replace the current one's rows.
+- **The credential that set the schedule is revoked, expires, or loses publish before it
+  fires** → the sweep does not run it. The row is marked `failed` on the first sweep
+  with the reason ("The token 'agent' that set this schedule has been revoked or has
+  expired", "The user who set this schedule no longer exists", "…no longer holds the
+  publish role on this site"), without the usual retries. The editor line and the
+  Schedules screen show it red, and `list_schedules` reports it in `lastError`.
 - **Reschedule** → the same action replaces its row; the other action is untouched, so a
   campaign window is two lines.
 - **A version being previewed** → scheduling is still allowed: it publishes the draft at
@@ -174,8 +202,9 @@ AND list_schedules shows it and cancel_schedule removes only the named action
   and the offer list per scope.
 
 **Workers (`test/workers/`, real workerd):**
-- `schedules.test.ts`: the v1 routes (offset and epoch agree, no offset, impossible date,
-  past, unknown document, per-action cancel).
+- `schedules.test.ts`: the v1 routes (offset and epoch agree, no offset and impossible
+  dates each with their own message, past, unknown document, per-action cancel), and the
+  sweep's actor re-check (revoked token, expired token, deleted user, user without publish).
 - `mcp.test.ts`: the tools end to end, attribution, and the refusals.
 - `api-partition.test.ts` and `scope-partition.test.ts`: the routes are on the v1 surface
   and fenced by scope.
@@ -183,6 +212,9 @@ AND list_schedules shows it and cancel_schedule removes only the named action
 **Render (`test/unit/admin/render/`):**
 - `schedule-editor.test.tsx`: the menu items and their role gating, the pending line and its
   Cancel, and the picker's refusal path. `dialogs.test.tsx` classifies `ScheduleDialog`.
+- `use-document-schedules.test.tsx` (fake timers): a fired schedule clears the line and
+  re-reads the document, overdue only after a fresh read, a refocus re-reads, and an
+  out-of-order answer cannot replace the current document's rows.
 
 ## Dependencies
 

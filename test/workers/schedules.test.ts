@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Doc } from "../../src/core/doc";
 import { encodeCursor, type Page } from "../../src/core/pagination";
 import type { Schedule } from "../../src/core/story";
+import { createToken } from "../../src/server/auth/tokens";
+import { createUser } from "../../src/server/auth/users";
 import { FolioError } from "../../src/server/errors";
 import type { PublishDeps } from "../../src/server/publish";
 import { publish } from "../../src/server/publish";
@@ -100,6 +102,11 @@ async function schedule(input: {
   });
   await env.DB.batch(statements);
   return row;
+}
+
+/** A person who exists and holds `role`, whose id a schedule can name as its actor. */
+async function userWith(role: "viewer" | "editor" | "publisher" | "admin"): Promise<string> {
+  return (await createUser(env.DB, { email: `${role}@example.com`, name: role, role })).id;
 }
 
 async function rowsOf(): Promise<Schedule[]> {
@@ -256,7 +263,8 @@ describe("listSchedules", () => {
 
 describe("runSchedules", () => {
   it("fires a due publish through the real workflow, then deletes the row", async () => {
-    await schedule({ storyId: "sty_about", action: "publish", at: 1000, actor: "usr_alice" });
+    const alice = await userWith("publisher");
+    await schedule({ storyId: "sty_about", action: "publish", at: 1000, actor: alice });
 
     const report = await runSchedules(deps(), { now: 2000 });
 
@@ -278,7 +286,7 @@ describe("runSchedules", () => {
     )
       .bind("sty_about")
       .first<{ kind: string; actor: string; title: string }>();
-    expect(version).toEqual({ kind: "publish", actor: "usr_alice", title: "About" });
+    expect(version).toEqual({ kind: "publish", actor: alice, title: "About" });
 
     // The row is gone rather than marked done.
     expect(await rowsOf()).toEqual([]);
@@ -304,7 +312,8 @@ describe("runSchedules", () => {
     await publish(deps(), "sty_about", "usr_alice");
     expect((await storyById(env.DB, "sty_about"))?.state).toBe("live");
 
-    await schedule({ storyId: "sty_about", action: "unpublish", at: 1000, actor: "usr_bob" });
+    const bob = await userWith("admin");
+    await schedule({ storyId: "sty_about", action: "unpublish", at: 1000, actor: bob });
     const d = deps();
     const report = await runSchedules(d, { now: 2000 });
 
@@ -317,8 +326,66 @@ describe("runSchedules", () => {
     const raw = await env.DB.prepare("select unpublished_by from stories where id = ?")
       .bind("sty_about")
       .first<{ unpublished_by: string }>();
-    expect(raw?.unpublished_by).toBe("usr_bob");
+    expect(raw?.unpublished_by).toBe(bob);
     expect(await rowsOf()).toEqual([]);
+  });
+
+  describe("the actor re-check: a schedule does not outlive the credential that set it", () => {
+    /** The row it left behind, which is what the Schedules screen and the editor line read. */
+    async function stuck(report: Awaited<ReturnType<typeof runSchedules>>, pattern: RegExp) {
+      expect(report.published).toEqual([]);
+      expect(report.failed).toHaveLength(1);
+      // Non-retrying: given up on the first sweep, so it shows red at once.
+      expect(report.failed[0]?.givenUp).toBe(true);
+      expect(report.failed[0]?.reason).toMatch(pattern);
+      const [row] = await rowsOf();
+      expect(row?.status).toBe("failed");
+      expect(row?.attempts).toBe(MAX_SCHEDULE_ATTEMPTS);
+      expect(row?.lastError).toMatch(pattern);
+      expect((await storyById(env.DB, "sty_about"))?.state).not.toBe("live");
+    }
+
+    it("fires for a live token", async () => {
+      await createToken(env.DB, { name: "agent", scopes: ["publish"] });
+      await schedule({ storyId: "sty_about", action: "publish", at: 1000, actor: "token:agent" });
+      expect((await runSchedules(deps(), { now: 2000 })).published).toEqual(["sty_about"]);
+    });
+
+    it("fails the schedule of a revoked token", async () => {
+      const { row } = await createToken(env.DB, { name: "agent", scopes: ["publish"] });
+      await schedule({ storyId: "sty_about", action: "publish", at: 3000, actor: "token:agent" });
+      await env.DB.prepare("update api_tokens set revoked_at = 2500 where id = ?")
+        .bind(row.id)
+        .run();
+      await stuck(
+        await runSchedules(deps(), { now: 4000 }),
+        /token 'agent'.*revoked or has expired/,
+      );
+    });
+
+    it("fails the schedule of a token that has expired", async () => {
+      await createToken(env.DB, { name: "agent", scopes: ["publish"], expiresAt: 3000 });
+      await schedule({ storyId: "sty_about", action: "publish", at: 1000, actor: "token:agent" });
+      await stuck(await runSchedules(deps(), { now: 5000 }), /revoked or has expired/);
+    });
+
+    it("fails the schedule of a user who is gone, or who no longer holds publish", async () => {
+      const gone = await userWith("publisher");
+      await schedule({ storyId: "sty_about", action: "publish", at: 1000, actor: gone });
+      await env.DB.prepare("delete from users where id = ?").bind(gone).run();
+      await stuck(await runSchedules(deps(), { now: 2000 }), /no longer exists/);
+
+      await env.DB.prepare("delete from schedules").run();
+      const demoted = await createUser(env.DB, {
+        email: "demoted@example.com",
+        role: "publisher",
+      });
+      await schedule({ storyId: "sty_about", action: "publish", at: 1000, actor: demoted.id });
+      await env.DB.prepare("update site_roles set role = 'editor' where user_id = ?")
+        .bind(demoted.id)
+        .run();
+      await stuck(await runSchedules(deps(), { now: 2000 }), /no longer holds the publish role/);
+    });
   });
 
   it("publishes a campaign window in due order: up on Tuesday, down on Friday", async () => {
@@ -732,6 +799,27 @@ describe("the v1 schedule routes (what the MCP tools dispatch to)", () => {
       at: "2030-02-31T09:00:00+00:00",
     });
     expect(impossible.status).toBe(400);
+    expect(JSON.stringify(await impossible.json())).toMatch(/is not a real date/);
+
+    // Right offset, impossible clock and a leap day that is not one: both are dates
+    // problems, and neither is told to add an offset it already has.
+    for (const at of [
+      "2026-12-08T25:00:00Z",
+      "2029-02-29T00:00:00Z",
+      "2030-01-01T09:00:00+99:99",
+    ]) {
+      const res = await post("/documents/sty_about/schedule", { action: "publish", at });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toMatch(/is not a real date/);
+    }
+    // Wrong shape is the offset message.
+    for (const at of ["2030-01-01T09:00:00+1100", "tomorrow", "1893456000000"]) {
+      const res = await post("/documents/sty_about/schedule", { action: "publish", at });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toMatch(/with an offset/);
+    }
+    const wrongType = await post("/documents/sty_about/schedule", { action: "publish", at: true });
+    expect(wrongType.status).toBe(400);
 
     const past = await post("/documents/sty_about/schedule", {
       action: "publish",

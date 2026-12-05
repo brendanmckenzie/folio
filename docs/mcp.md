@@ -320,6 +320,12 @@ pending schedule. `cancel_schedule` (`publish` scope) takes `id` and `action` an
 `list_schedules` (`content:read`) answers a document's pending and failed schedules, each with `at` (epoch
 milliseconds, UTC), `status`, `attempts` and `lastError`. A schedule that has fired is no longer listed.
 
+**A schedule does not outlive the token that set it.** When it falls due the sweep checks that token
+again: if it has been revoked or has expired, the schedule is not executed. It is marked `failed` at
+once, without retries, with `lastError` saying so, and `list_schedules` shows it until it is cancelled.
+Revoking a token therefore also stops what it queued. Give each token its own name (the check matches
+on it).
+
 ## See also
 
 - `docs/api.md` — the v1 Content API every tool dispatches to, including the document

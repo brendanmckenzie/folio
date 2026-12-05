@@ -485,27 +485,45 @@ function realCalendarDate(iso: string): boolean {
 export const ScheduleApiBody = v.object(
   {
     action: SCHEDULE_ACTION,
-    at: v.union(
-      [
-        v.pipe(
-          v.number("must be a number"),
-          v.integer("must be a whole number of milliseconds"),
-          v.minValue(0, "must be 0 or greater"),
-        ),
-        v.pipe(
-          v.string("must be a string"),
-          v.regex(
-            ISO_WITH_OFFSET,
-            "must be an ISO-8601 timestamp with an offset, e.g. 2026-12-08T09:00:00+11:00",
-          ),
-          // `Date.parse` rolls 2030-02-31 over to March rather than refusing it, and a
-          // schedule landing on the wrong day is the failure this route must not have.
-          v.check(realCalendarDate, "is not a real date"),
-          v.transform((iso) => Date.parse(iso)),
-          v.check((ms) => Number.isFinite(ms), "is not a real date"),
-        ),
-      ],
-      "must be epoch milliseconds or an ISO-8601 timestamp with an offset",
+    // One `rawTransform` rather than a union, because a union reports only its own
+    // message for every failed branch and an impossible date would be told to "add an
+    // offset" when it has one. Each refusal below is its own sentence.
+    at: v.pipe(
+      v.unknown(),
+      v.rawTransform(({ dataset, addIssue, NEVER }) => {
+        const at = dataset.value;
+        if (typeof at === "number") {
+          if (!Number.isInteger(at)) {
+            addIssue({ message: "must be a whole number of milliseconds" });
+            return NEVER;
+          }
+          if (at < 0) {
+            addIssue({ message: "must be 0 or greater" });
+            return NEVER;
+          }
+          return at;
+        }
+        if (typeof at !== "string") {
+          addIssue({
+            message: "must be epoch milliseconds or an ISO-8601 timestamp with an offset",
+          });
+          return NEVER;
+        }
+        if (!ISO_WITH_OFFSET.test(at)) {
+          addIssue({
+            message: "must be an ISO-8601 timestamp with an offset, e.g. 2026-12-08T09:00:00+11:00",
+          });
+          return NEVER;
+        }
+        // `Date.parse` rolls 2030-02-31 over to March rather than refusing it, and a
+        // schedule landing on the wrong day is the failure this route must not have.
+        const ms = Date.parse(at);
+        if (!realCalendarDate(at) || !Number.isFinite(ms)) {
+          addIssue({ message: "is not a real date" });
+          return NEVER;
+        }
+        return ms;
+      }),
     ),
   },
   OBJECT,
