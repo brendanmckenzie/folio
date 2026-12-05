@@ -14,7 +14,8 @@ import { Badge } from "../Badge";
 import { Button } from "../Button";
 import { Dialog } from "../Dialog";
 import { EmptyState } from "../EmptyState";
-import { Menu } from "../Menu";
+import { UNDO_ICON, REDO_ICON, DESKTOP_ICON, TABLET_ICON, PHONE_ICON } from "../icons";
+import { Menu, type MenuItem } from "../Menu";
 import { BlockRail } from "./BlockRail";
 import { stateTone } from "./content-rows";
 import css from "./EditorShell.module.css";
@@ -36,6 +37,7 @@ import {
   MAX_INSPECTOR,
   MIN_INSPECTOR,
   publishStatus,
+  statusChip,
   type Viewport,
   VIEWPORT_NAMES,
   VIEWPORTS,
@@ -262,6 +264,12 @@ export function EditorShell(props: Props) {
   return <EditorBody {...props} story={props.story} />;
 }
 
+const VIEWPORT_ICONS: Record<Viewport, ReactNode> = {
+  Desktop: DESKTOP_ICON,
+  Tablet: TABLET_ICON,
+  Phone: PHONE_ICON,
+};
+
 /** Which confirmation is open, or null. Three of them, and none is "open" as a
  * bare boolean: a dialog that outlives the reason it was opened for is the bug
  * `Editor.tsx` guarded against by storing the story it was confirming *for*. */
@@ -393,6 +401,9 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
     story.state === "live",
     editor.published.delta,
   );
+  const chip = statusChip(story.state, status);
+  const publishDisabled =
+    editor.publish.publishing || !editor.liveDoc || !live || status.nothingToPublish || !mayPublish;
   const banner = behindNotice(editor.migrations.status);
 
   /**
@@ -415,6 +426,28 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
     story,
     !multi && props.liveUrlTypes?.includes(story.type) === true,
   );
+  const openTab = (href: string) => window.open(href, "_blank", "noopener,noreferrer");
+  const liveHref = story.url && !layout.form ? story.url : liveUrl;
+  const previewItems: MenuItem[] = [
+    ...(isRecord && editor.src
+      ? [
+          {
+            id: "open-preview",
+            label: "Open preview",
+            run: () => openTab(editor.src as string),
+          },
+        ]
+      : []),
+    ...(liveHref ? [{ id: "view-live", label: "View live", run: () => openTab(liveHref) }] : []),
+    // Unrouted documents have no page to share.
+    {
+      id: "share",
+      label: "Share a preview…",
+      disabled: !mayShare || !routed,
+      reason: shareRefusal(owner, story),
+      run: () => setSharing(true),
+    },
+  ];
   const notices = inheritNotices(props.me, story, { override, fork });
   const [forking, setForking] = useState(false);
   const forkIntoScope = async () => {
@@ -567,7 +600,12 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
       ) : null}
 
       <div className={css.main}>
-        <div className={css.bar}>
+        {/* Editing tools left, the viewport in the middle, status and the two
+            actions right. The title is not here: the breadcrumb above carries it, so
+            the bar is named instead of a second copy of the title standing in for
+            a label. It wraps rather than clips, so a narrow window grows a second
+            line instead of losing Publish. */}
+        <section className={css.bar} aria-label={`${story.title || story.type} editor toolbar`}>
           {props.railCollapsed ? (
             <Button
               size="sm"
@@ -579,30 +617,72 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
             </Button>
           ) : null}
 
-          <span className={css.path} title={routed ? (story.url ?? story.path ?? "") : story.type}>
-            {routed ? (story.path === "" ? "/" : `/${story.path}`) : story.title || story.type}
-          </span>
-          <Badge tone={stateTone(story.state)}>{story.state}</Badge>
-
-          {/* The one place the socket's state is visible, and it is a sentence
-              rather than a dot: "Connecting…", "Saving…", "Up to date", "3
-              unpublished changes" — and the last of those is the door into the
-              comparison view, which is the only way in without 7c's slide-over. */}
-          {status.clickable && editor.published.version ? (
-            <button
-              type="button"
-              className={css.status}
-              onClick={() => {
-                if (editor.published.version) void editor.versions.view(editor.published.version);
-              }}
+          <div className={css.group}>
+            <Button
+              size="sm"
+              variant="subtle"
+              aria-label="Undo"
+              disabled={!editor.state.canUndo}
+              reason="Nothing to undo"
+              title="Undo (⌘Z)"
+              onClick={() => editor.store.undo()}
             >
-              {status.label}
-            </button>
-          ) : (
-            <span className={css.statusFlat} {...(settled ? { title: SETTLED_TITLE } : {})}>
-              {status.label}
-            </span>
+              {UNDO_ICON}
+            </Button>
+            <Button
+              size="sm"
+              variant="subtle"
+              aria-label="Redo"
+              disabled={!editor.state.canRedo}
+              reason="Nothing to redo"
+              title="Redo (⇧⌘Z)"
+              onClick={() => editor.store.redo()}
+            >
+              {REDO_ICON}
+            </Button>
+          </div>
+
+          {/* No viewport switcher for a document with no page of its own: it
+              would be three controls that cannot do anything. */}
+          {layout.form ? null : (
+            <>
+              <span className={css.divider} aria-hidden="true" />
+              <fieldset className={css.viewports}>
+                <legend className={css.srOnly}>Preview width</legend>
+                {VIEWPORT_NAMES.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className={`${css.segment} ${viewport === name ? css.segmentOn : ""}`}
+                    aria-pressed={viewport === name}
+                    aria-label={name}
+                    title={`${name}${VIEWPORTS[name] === "100%" ? "" : ` (${VIEWPORTS[name]})`}`}
+                    onClick={() => setViewport(name)}
+                  >
+                    {VIEWPORT_ICONS[name]}
+                  </button>
+                ))}
+              </fieldset>
+            </>
           )}
+
+          {/* Only where there is more than one language to switch between: a
+              switcher offering one option is furniture. */}
+          {props.locales && props.locales.available.length > 1 ? (
+            <select
+              className={css.locale}
+              aria-label="Editing language"
+              value={editor.locale}
+              onChange={(e) => editor.setLocale(e.target.value)}
+            >
+              {props.locales.available.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                  {props.locales && l.code === props.locales.default ? " (source)" : ""}
+                </option>
+              ))}
+            </select>
+          ) : null}
 
           {/* Multi-site: which site the pane shows this page in. A picker where more
               than one can, a sentence where one does, and why-not where none can. */}
@@ -629,157 +709,106 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
 
           <span className={css.spacer} />
 
-          {/* Only where there is more than one language to switch between: a
-              switcher offering one option is furniture. */}
-          {props.locales && props.locales.available.length > 1 ? (
-            <select
-              className={css.locale}
-              aria-label="Editing language"
-              value={editor.locale}
-              onChange={(e) => editor.setLocale(e.target.value)}
-            >
-              {props.locales.available.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.label}
-                  {props.locales && l.code === props.locales.default ? " (source)" : ""}
-                </option>
-              ))}
-            </select>
-          ) : null}
+          {/* The one place the publish state and the socket's state are visible, in a
+              sentence rather than a dot: "Draft · Saved", "Published · Saving…",
+              "Published · 3 unpublished changes" -- and the last of those is the door
+              into the comparison view. The tone is the publish state's, as the badge
+              it replaces was. */}
+          <Badge tone={stateTone(story.state)} {...(settled ? { title: SETTLED_TITLE } : {})} fit>
+            <span>{chip.publish}</span>
+            <span aria-hidden="true"> · </span>
+            {chip.clickable && editor.published.version ? (
+              <button
+                type="button"
+                className={css.chipAction}
+                onClick={() => {
+                  if (editor.published.version) void editor.versions.view(editor.published.version);
+                }}
+              >
+                {chip.detail}
+              </button>
+            ) : (
+              <span>{chip.detail}</span>
+            )}
+          </Badge>
 
-          {/* No viewport switcher for a document with no page of its own: it
-              would be three controls that cannot do anything. */}
-          {layout.form ? null : (
-            <fieldset className={css.viewports}>
-              <legend className={css.srOnly}>Preview width</legend>
-              {VIEWPORT_NAMES.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  className={`${css.segment} ${viewport === name ? css.segmentOn : ""}`}
-                  aria-pressed={viewport === name}
-                  onClick={() => setViewport(name)}
-                >
-                  {name}
-                </button>
-              ))}
-            </fieldset>
-          )}
-
-          <Button
-            size="sm"
-            variant="subtle"
-            disabled={!editor.state.canUndo}
-            reason="Nothing to undo"
-            title="Undo (⌘Z)"
-            onClick={() => editor.store.undo()}
-          >
-            Undo
-          </Button>
-          <Button
-            size="sm"
-            variant="subtle"
-            disabled={!editor.state.canRedo}
-            reason="Nothing to redo"
-            title="Redo (⇧⌘Z)"
-            onClick={() => editor.store.redo()}
-          >
-            Redo
-          </Button>
-
-          {/* A page's own URL hides in form mode, where the page is not what is being
-              edited. A record's link is the opposite: form mode is its normal layout, so
-              it shows in both (`record-live-url.md`). */}
-          {story.url && !layout.form ? (
-            <a className={css.live} href={story.url} target="_blank" rel="noreferrer">
-              View live
-            </a>
-          ) : liveUrl ? (
-            <a className={css.live} href={liveUrl} target="_blank" rel="noreferrer">
-              View live
-            </a>
-          ) : null}
-          {/* The draft preview in its own tab, for a record that has one. It is the pane's
-              own source, so it is the same editor-only, session-gated request: opened
-              top level, a signed-out browser gets the host's ordinary page, and there is
-              no token in it to share (`record-live-url.md` decision 4). */}
-          {isRecord && editor.src ? (
-            <a className={css.live} href={editor.src} target="_blank" rel="noreferrer">
-              Open preview
-            </a>
-          ) : null}
+          {/* Every way of seeing the document as a reader would, in one menu: the
+              draft in its own tab for a record that has one (the pane's own source,
+              so the same editor-only, session-gated request: opened top level, a
+              signed-out browser gets the host's ordinary page, and there is no token
+              in it to share, `record-live-url.md` decision 4), the live page, and a
+              share link beside Publish because it is the same kind of act and the
+              same gate (`platform/draft-sharing.md`). A page's own URL hides in form
+              mode, where the page is not what is being edited; a record's link is the
+              opposite (`record-live-url.md`). */}
+          <Menu
+            align="end"
+            label="Preview"
+            trigger="Preview ▾"
+            triggerClass={css.previewTrigger}
+            items={previewItems}
+          />
 
           {/* Publish has no chord, deliberately (`design-system.md`, Resolved 3):
               it is reachable by click and from ⌘K, neither of which can be hit by
-              muscle memory. */}
-          <Button
-            size="sm"
-            variant="primary"
-            disabled={
-              editor.publish.publishing ||
-              !editor.liveDoc ||
-              !live ||
-              status.nothingToPublish ||
-              !mayPublish
-            }
-            reason={
-              whyNot(owner, "publish") ??
-              (!live
-                ? "Close the version preview first"
-                : status.nothingToPublish
-                  ? "No changes to publish"
-                  : "Publishing…")
-            }
-            onClick={requestPublish}
-          >
-            {editor.publish.publishing ? "Publishing…" : "Publish"}
-          </Button>
-          {/* Beside Publish because it is the same kind of act and the same gate
-              (`platform/draft-sharing.md`). Unrouted documents have no page to show. */}
-          <Button
-            size="sm"
-            disabled={!mayShare || !routed}
-            reason={shareRefusal(owner, story)}
-            onClick={() => setSharing(true)}
-          >
-            Share a preview
-          </Button>
-          <Menu
-            align="end"
-            label="More publishing actions"
-            trigger="▾"
-            items={[
-              // Scheduling folds into this menu rather than taking a bar slot: the bar
-              // is full, and a schedule is "publish, later", the same act and the same
-              // gate (`PUBLISH`, as the server's routes). Not tied to `live`: a version
-              // being previewed does not change what a schedule will publish.
-              {
-                id: "schedule-publish",
-                label: menuLabel("publish", schedules.rows),
-                disabled: !mayPublish,
-                reason: whyNot(owner, "publish"),
-                run: () => setScheduling("publish"),
-              },
-              {
-                id: "schedule-unpublish",
-                label: menuLabel("unpublish", schedules.rows),
-                disabled: !mayPublish,
-                reason: whyNot(owner, "publish"),
-                run: () => setScheduling("unpublish"),
-              },
-              {
-                id: "unpublish",
-                label: "Unpublish…",
-                danger: true,
-                // `isLive`, not `state === 'live'`: a page with unpublished edits
-                // reads `changed` and is still serving the public, so this refused
-                // to take down the very pages most likely to need taking down.
-                disabled: !(isLive(story.state) && live && mayPublish),
-                reason: whyNot(owner, "publish") ?? "Only a live page can be unpublished",
-                run: () => setConfirm("unpublish"),
-              },
-            ]}
-          />
+              muscle memory. The caret is attached to it and is the same blue while
+              Publish can act; when Publish is refused it goes neutral with it, since
+              the menu's own items are gated separately. */}
+          <div className={css.split} data-idle={publishDisabled ? "" : undefined}>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={publishDisabled}
+              reason={
+                whyNot(owner, "publish") ??
+                (!live
+                  ? "Close the version preview first"
+                  : status.nothingToPublish
+                    ? "No changes to publish"
+                    : "Publishing…")
+              }
+              onClick={requestPublish}
+            >
+              {editor.publish.publishing ? "Publishing…" : "Publish"}
+            </Button>
+            <Menu
+              align="end"
+              label="More publishing actions"
+              trigger="▾"
+              triggerClass={css.caret}
+              items={[
+                // Scheduling folds into this menu rather than taking a bar slot: the bar
+                // is full, and a schedule is "publish, later", the same act and the same
+                // gate (`PUBLISH`, as the server's routes). Not tied to `live`: a version
+                // being previewed does not change what a schedule will publish.
+                {
+                  id: "schedule-publish",
+                  label: menuLabel("publish", schedules.rows),
+                  disabled: !mayPublish,
+                  reason: whyNot(owner, "publish"),
+                  run: () => setScheduling("publish"),
+                },
+                {
+                  id: "schedule-unpublish",
+                  label: menuLabel("unpublish", schedules.rows),
+                  disabled: !mayPublish,
+                  reason: whyNot(owner, "publish"),
+                  run: () => setScheduling("unpublish"),
+                },
+                {
+                  id: "unpublish",
+                  label: "Unpublish…",
+                  danger: true,
+                  // `isLive`, not `state === 'live'`: a page with unpublished edits
+                  // reads `changed` and is still serving the public, so this refused
+                  // to take down the very pages most likely to need taking down.
+                  disabled: !(isLive(story.state) && live && mayPublish),
+                  reason: whyNot(owner, "publish") ?? "Only a live page can be unpublished",
+                  run: () => setConfirm("unpublish"),
+                },
+              ]}
+            />
+          </div>
 
           {props.inspectorCollapsed && !layout.form ? (
             <Button
@@ -791,7 +820,7 @@ function EditorBody({ story, ...props }: Props & { story: StoryMeta }) {
               «
             </Button>
           ) : null}
-        </div>
+        </section>
 
         {/* A banner, never a lock: refusing to serve the editor until somebody
             runs a migration would turn a schema drift into an outage, and an

@@ -59,24 +59,15 @@
 .bar {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  height: var(--row-h);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  /* A floor, not a height: a narrow window wraps the bar onto a second line rather
+     than clipping Publish off the end of it. */
+  min-height: var(--row-h);
   flex: 0 0 auto;
-  padding: 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);
-}
-
-/* Paths are content, not decoration (the brief's third commitment). */
-.path {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--fg-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /*
@@ -88,19 +79,6 @@
   flex: none;
   font-size: var(--text-sm);
   color: var(--fg-subtle);
-}
-
-.status {
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--fg-accent);
-  font: inherit;
-  font-size: var(--text-sm);
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 
 .spacer {
@@ -149,8 +127,10 @@
 }
 
 .segment {
+  display: inline-flex;
+  align-items: center;
   padding: 0 var(--space-2);
-  height: 20px;
+  height: 22px;
   border: 0;
   background: var(--bg-panel);
   color: var(--fg-muted);
@@ -172,11 +152,90 @@
   color: var(--fg);
 }
 
-.live {
+/* Undo and redo, kept together so a wrap never parts them. */
+.group {
+  display: flex;
   flex: none;
-  color: var(--fg-accent);
+  gap: 0;
+}
+
+.divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+}
+
+/* The status chip's counted detail is a button inside a badge: it keeps the badge's
+ * colour and says it is a link by underline, as the line it replaces did. */
+.chipAction {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Preview's trigger, drawn as a `default` button. Two classes, to beat `.trigger`
+ * in Menu.module.css whatever order the sheets load in. */
+.bar .previewTrigger {
+  height: 22px;
+  padding: 0 var(--space-2);
   font-size: var(--text-sm);
-  white-space: nowrap;
+  color: var(--fg);
+  background: var(--bg-panel);
+  border-color: var(--border-strong);
+}
+
+.bar .previewTrigger:hover {
+  background: var(--bg-hover);
+}
+
+/*
+ * Publish and its menu as one control. The button loses its right corners and the
+ * caret its left ones, and a hairline of the page's own colour joins them so the two
+ * halves read as halves. `data-idle` is Publish refused: the caret follows it to
+ * neutral rather than staying a blue stub beside a grey button.
+ */
+.split {
+  display: flex;
+  flex: none;
+}
+
+.split > button {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.split .caret {
+  height: 22px;
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--fg-inverse);
+  background: var(--blue-600);
+  border-color: var(--blue-600);
+  border-left-color: var(--bg-panel);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.split .caret:hover {
+  background: var(--blue-700);
+  border-color: var(--blue-700);
+  border-left-color: var(--bg-panel);
+}
+
+.split[data-idle] .caret {
+  color: var(--fg);
+  background: var(--bg-panel);
+  border-color: var(--border-strong);
+  border-left-color: var(--bg-panel);
+}
+
+.split[data-idle] .caret:hover {
+  background: var(--bg-hover);
 }
 
 /* ---------------------------------------------------------------- in flow --- */

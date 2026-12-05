@@ -28,7 +28,7 @@ import type { summariseDiff } from "../../../core/diff";
 import { childrenOf, type Doc } from "../../../core/doc";
 import type { LocaleContext } from "../../../core/locales";
 import { type SchemaIndex, slotsOf, summarise } from "../../../core/schema";
-import type { StoryMeta } from "../../../core/story";
+import type { StoryMeta, StoryState } from "../../../core/story";
 import type { MigrationStatus } from "../../../server/migrate";
 import { paneSrc } from "../../hooks/usePreviewBridge";
 import { canCreateContent, type Me, type MePreview, previewChoices, scopeName } from "../../me";
@@ -763,6 +763,39 @@ export function publishStatus(
     label: `${delta.total} unpublished change${delta.total === 1 ? "" : "s"}`,
     clickable: true,
     nothingToPublish: false,
+  };
+}
+
+/**
+ * The bar's one status chip: the publish state and the save state in a single
+ * sentence, so the bar spends one slot on what used to take a badge and a line.
+ *
+ * `publish` is the state the row carries, worded for a person ("Published" for a
+ * live page and for one with edits on top of it, which is still serving the
+ * public). `detail` is `publishStatus`'s label, with the two that only restated
+ * the badge ("Not published yet", "Up to date") folded into "Saved": by the time
+ * either is showing, nothing is in flight, so the edit is saved. The counted label
+ * keeps its wording and its click, because it is the door into the comparison view.
+ */
+export interface StatusChip {
+  publish: string;
+  detail: string;
+  /** The detail is the comparison view's door. */
+  clickable: boolean;
+}
+
+export function statusChip(state: StoryState, status: PublishStatus): StatusChip {
+  const publish =
+    state === "live" || state === "changed"
+      ? "Published"
+      : state === "unpublished"
+        ? "Unpublished"
+        : "Draft";
+  const restated = status.label === "Not published yet" || status.label === "Up to date";
+  return {
+    publish,
+    detail: restated ? "Saved" : status.label,
+    clickable: status.clickable,
   };
 }
 

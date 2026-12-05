@@ -48,3 +48,14 @@
   background: var(--state-danger-bg);
   border-color: var(--state-danger-border);
 }
+
+/* A badge that may shrink: it gives up its tail to an ellipsis rather than its row's
+ * other controls. `min-width: 0` is what lets a flex item go below its content. */
+.fit {
+  display: inline-block;
+  line-height: 16px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
