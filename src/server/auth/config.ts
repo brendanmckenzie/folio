@@ -135,10 +135,7 @@ export interface PasskeyProvider extends ProviderBase {
 }
 
 export type AuthProvider<Env = unknown> =
-  | MailProvider<Env>
-  | RedirectProvider<Env>
-  | TrustedProvider<Env>
-  | PasskeyProvider;
+  MailProvider<Env> | RedirectProvider<Env> | TrustedProvider<Env> | PasskeyProvider;
 
 /**
  * `'refuse'` (the default) means an email the IdP verified but Folio has never

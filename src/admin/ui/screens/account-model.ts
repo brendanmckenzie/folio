@@ -66,9 +66,7 @@ export interface PasskeyRow {
  * being optional rather than a bare boolean.
  */
 export type PasskeyAvailability =
-  | { kind: "unavailable" }
-  | { kind: "forbidden"; reason: string }
-  | { kind: "available" };
+  { kind: "unavailable" } | { kind: "forbidden"; reason: string } | { kind: "available" };
 
 export function passkeyAvailability(me: Me): PasskeyAvailability {
   if (!me.passkeys) return { kind: "unavailable" };

@@ -19,8 +19,7 @@ type Release = {
   requiresDeployed?: string;
 };
 type After =
-  | { kind: "reindex"; drafts?: boolean }
-  | { kind: "manual"; text: string; heading: string };
+  { kind: "reindex"; drafts?: boolean } | { kind: "manual"; text: string; heading: string };
 type Ledger = {
   schema: string;
   migrations: Record<string, { release: string; apply: string; after?: After[] }>;

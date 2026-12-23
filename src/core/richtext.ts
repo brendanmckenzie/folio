@@ -27,14 +27,7 @@ export type RichtextNodeName =
   | "hardBreak";
 
 export type RichtextMarkName =
-  | "bold"
-  | "italic"
-  | "underline"
-  | "strike"
-  | "code"
-  | "subscript"
-  | "superscript"
-  | "link";
+  "bold" | "italic" | "underline" | "strike" | "code" | "subscript" | "superscript" | "link";
 
 export const RICHTEXT_NODES: readonly RichtextNodeName[] = [
   "paragraph",

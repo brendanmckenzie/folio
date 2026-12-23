@@ -53,9 +53,7 @@ export const MAX_DELIVERY_TEXT = 500;
 /* ---------------------------------------------------------------- deadlines --- */
 
 export type Settled<T> =
-  | { kind: "value"; value: T }
-  | { kind: "threw"; error: unknown }
-  | { kind: "timeout" };
+  { kind: "value"; value: T } | { kind: "threw"; error: unknown } | { kind: "timeout" };
 
 /**
  * Runs `run` with a deadline (decision 16): an `AbortSignal` on the context for the

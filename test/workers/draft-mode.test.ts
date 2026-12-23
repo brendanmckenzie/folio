@@ -104,18 +104,21 @@ describe("a request with no credential", () => {
   it("answers null and never touches the database", async () => {
     await seedPage("about");
     let prepares = 0;
-    const counting = {
-      ...env,
-      DB: new Proxy(env.DB, {
-        get(target, prop, receiver) {
-          if (prop === "prepare") {
-            prepares++;
-            return (...args: [string]) => target.prepare(...args);
-          }
-          return Reflect.get(target, prop, receiver);
+    // Methods run on the real object: D1's use private fields, which a proxy does not carry.
+    // A session is wrapped too, so a query made through one is counted.
+    const counted = <T extends object>(db: T): T =>
+      new Proxy(db, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target);
+          if (typeof value !== "function") return value;
+          return (...args: unknown[]) => {
+            if (prop === "prepare") prepares++;
+            const out = value.apply(target, args);
+            return prop === "withSession" ? counted(out) : out;
+          };
         },
-      }),
-    } as Cloudflare.Env;
+      });
+    const counting = { ...env, DB: counted(env.DB) } as Cloudflare.Env;
 
     expect(await folio.draftAt(counting, req(), "about")).toBeNull();
     expect(prepares).toBe(0);

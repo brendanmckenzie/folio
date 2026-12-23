@@ -1204,8 +1204,7 @@ export function accessLabel(value: Json | null | undefined, config: AssetAccessC
 
 /** What the access control offers: a fixed list, or a value to type. */
 export type AccessChoices =
-  | { kind: "options"; options: { value: Json; label: string }[] }
-  | { kind: "text" | "number" };
+  { kind: "options"; options: { value: Json; label: string }[] } | { kind: "text" | "number" };
 
 /**
  * The control's vocabulary, from the same field the page gate uses. A `select` lists its
