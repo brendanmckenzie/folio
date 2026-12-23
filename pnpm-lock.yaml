@@ -10,8 +10,6 @@ overrides:
   prosemirror-view@<1.42.3: 1.42.7
   fast-uri@<3.1.9: 3.1.9
 
-pnpmfileChecksum: sha256-D8UpnVk/itjBlYEFEkCF4QV+w9vEE3vFnNHb3TpHyUE=
-
 importers:
 
   .:
