@@ -60,44 +60,14 @@ pnpm build:demo         # demo vite build
   group matters: `noImportantStyles` is `lint/complexity/`, not `lint/style/`.
 
 **The root `devDependencies` are exactly what `prepare` runs; the rest live in `tooling/`.**
-npm installs every devDependency of a git dependency before it runs `prepare`, so anything
-at the root is downloaded by every npm consumer build (a cold npm install was 238 tarballs,
-128 MB before this and 85, 31 MB after; most of the difference was workerd, biome, sharp and
-lefthook). **pnpm needed its own fix:** it prepares a git dependency by running `pnpm install`
-in the fetched tree, which reads `pnpm-workspace.yaml` and would install `tooling/` and
-`examples/*` as well. `.pnpmfile.mjs` narrows that one install to the root project, keyed on
-`npm_lifecycle_event === 'pnpm-install'` (pnpm's internal name for it), so a pnpm consumer
-downloads the same root devDependencies an npm one does (a cold install's prepare went from
-262 packages / 234 MB to 89 / 70 MB). A contributor's or CI's `pnpm install` never runs under
-that event and stays recursive. Loading the file records a
-`pnpmfileChecksum` in `pnpm-lock.yaml`, which Renovate's `--ignore-pnpmfile` lockfile
-regeneration removes, so **every workflow's `pnpm install --frozen-lockfile` passes
-`--ignore-pnpmfile`** (a new one must too, or the next Renovate PR fails it with
-`ERR_PNPM_LOCKFILE_CONFIG_MISMATCH`) and a developer's plain `pnpm install` puts the line back.
-**But the line must be there when a tag is cut**, because a consumer's pnpm prepares the
-package with a frozen install that *does* read the pnpmfile: v1.5.2 was tagged from a
-lockfile Renovate had stripped, and every pnpm host failed to install it. So `ci.yml`'s
-`check` job has one deliberate exception, `lockfile carries the pnpmfile checksum`
-(`pnpm install --frozen-lockfile --lockfile-only --ignore-scripts`, no `--ignore-pnpmfile`).
-A Renovate PR that touches the lockfile goes red on it; fix it with `pnpm install
---lockfile-only` and push the lockfile to the Renovate branch. The checksum is of the file's bytes, so editing `.pnpmfile.mjs`, even a comment, needs a `pnpm install` and the lockfile committed. `release.mjs`'s pnpm smoke stage fails if the install covers
-the workspace again, which is what a pnpm rename of the event would look like. **There is
-deliberately no `prepack` script:** pnpm runs it after `prepare`, so it built twice. The root keeps `esbuild`,
-`typescript`, `react`, `react-dom`, the tiptap packages, `@floating-ui/dom`, and the
-type packages `tsc -p tsconfig.build.json` reads through `tsconfig.json`'s `types`
-(`@types/node`, `@types/react`, `@types/react-dom`, `@cloudflare/workers-types`, `vite`).
-Biome, vitest, `@cloudflare/vitest-plugin`, happy-dom, testing-library, commitlint and
-lefthook are in the private `tooling/` workspace package. `publicHoistPattern` in
-`pnpm-workspace.yaml` links them (and their bins) into the root `node_modules`, which is
-why `./node_modules/.bin/biome`, `vitest.config.ts` and the tests work unchanged from the
-root. **A new dev tool goes in `tooling/package.json` and, if a root script or config
-imports it, in that hoist list. Adding to the root `devDependencies` re-bloats every
-consumer install; only add what `prepare` needs.**
+Never add a dev tool to the root: it re-bloats every consumer install. Every workflow's
+`pnpm install --frozen-lockfile` passes `--ignore-pnpmfile`, but the lockfile must carry
+`pnpmfileChecksum` when a tag is cut. Read `.claude/rules/packaging.md` before touching either.
 
 `scripts/release.mjs` runs the first three before it will publish, then smoke-tests
 the installed package (including a boot of the starter under `vite dev`). `.github/workflows/ci.yml` runs the same gates (`biome ci`, typecheck,
 build, test) on every pull request, and `gate` is the status the `main` ruleset
-requires. See "Releasing" below.
+requires. See the `folio-release` skill.
 
 Setup: Node 26.13.0 (`.nvmrc`), pnpm from `package.json` `packageManager`
 (`corepack enable`). On a fresh clone run `pnpm --filter demo cf-typegen` once: the
@@ -107,75 +77,10 @@ Biome and gitleaks on commit, commitlint on the message, and a refusal to push
 
 ## End-to-end scripts
 
-`scripts/*-test.mjs` drive a live dev server over plain `fetch`/`WebSocket` — no
-browser. The server is on a **free port the run picks**, never a fixed 5199 (another
-dev server may hold it, and the sweep needs a port per script); the scripts read the
-origin from `FOLIO_E2E_BASE`, which `e2e.sh` sets, and fall back to
-`http://localhost:5199` when run by hand against `pnpm dev`. Run them with:
-
-```
-./scripts/e2e.sh scripts/sync-test.mjs     # one script
-./scripts/e2e-all.sh                       # all 28, one fresh database each, several at a time
-./scripts/e2e-all.sh scripts/sync-test.mjs scripts/space-test.mjs   # a subset
-FOLIO_E2E_JOBS=2 ./scripts/e2e-all.sh      # choose how many at once
-```
-
-**Both propagate the script's exit code**, so either can gate something. `e2e.sh` used
-to discard it — `node "$SCRIPT" ... || true` with a trailing `pkill ... || true` as the
-last statement — which meant the whole tier was decorative for as long as it existed.
-
-**The sweep is parallel, and what makes that safe is that nothing is shared.** Each
-script gets its own port, its own wrangler state directory (D1 **and** Durable Object
-state, through `persistState` in `examples/demo/vite.config.ts` and `--persist-to` for
-wrangler) and its own dev server, so "one fresh database each" is unchanged; only the
-waiting is gone. `scripts/lib/e2e-sweep.mjs` is the pool: it runs `build:js` once,
-migrates and seeds once into a template state directory that each script copies, hands
-out ports itself, buffers each script's output and prints it whole when the script ends,
-and on failure names the script's output file and dev-server log. Cold, 28 scripts take
-about 35 seconds on a 10-core laptop, against about nine minutes serially before.
-
-Knobs, all environment variables:
-
-- `FOLIO_E2E_JOBS` — scripts at a time. Default half the CPUs, between 2 and 6. More
-  is not faster: each is a vite process plus a workerd.
-- `e2e.sh` alone: `FOLIO_E2E_PORT` (default a free port), `FOLIO_E2E_STATE` (default a
-  fresh temp directory, removed on success and kept on failure — it never defaults to
-  `examples/demo/.wrangler/state`, so a run cannot wipe the database of a dev server
-  you are using), `FOLIO_E2E_TEMPLATE` (a migrated and seeded state to copy instead of
-  running migrate and seed), `FOLIO_E2E_SKIP_BUILD`, `FOLIO_E2E_OUT`, `FOLIO_E2E_DEV_LOG`.
-
-**`e2e.sh` only ever signals the server it started.** It used to `pkill -f
-vite/bin/vite.js`, which would end every other run's server and any unrelated vite on
-the machine; that line is why a parallel sweep was impossible. With a state directory set
-the demo also starts without a Node inspector (`inspectorPort: false`), because several
-servers race for 9229 and the loser dies on `EADDRINUSE`.
-
-**Do not run the sweep alongside `pnpm test` on one machine.** The workers project
-(real workerd) starves under that load and fails as `Timeout starting cloudflare-pool
-runner`, which reads as a regression. CI keeps them on separate runners for that reason.
-
-**Never run two scripts in one database.** They mutate content and are not idempotent,
-so a stale database produces failures that look like real bugs. A new script needs
-nothing for this: take the origin from `FOLIO_E2E_BASE` (and, for a CLI that reads the
-local database, `FOLIO_E2E_STATE`) and never assume a port or a state path.
-
-When writing a new one, follow two conventions that already exist:
-
-- **Stamp the wire version on every frame, not just `hello`:**
-  `send: (m) => ws.send(JSON.stringify({ ...m, v: PROTOCOL_VERSION }))`. The Durable
-  Object refuses a frame that omits it, and a refused frame looks like a hang rather
-  than an error. Import the constant from source so a version bump carries the script.
-- **Sign in.** Every route needs a session. `scripts/lib/auth.mjs` exports
-  `signInGlobally()`, which makes the process's `fetch` and `WebSocket` carry the
-  cookie the way a browser does.
-- `import './lib/ts-resolve.mjs'` first if you import library source; it resolves the
-  extensionless relative specifiers the library uses.
-
-`scripts/cache-probe.mjs` is **not** one of these and `e2e.sh` does not glob it: it
-takes a deployment URL, because Workers Cache does not exist locally. A tool, not a
-test, and it cannot gate a release. **There are deployments to point it at now** (each consumer site has a staging and a
-production one), so the one thing no test in this repository can observe, a real cache
-hit and a real purge, is finally checkable. Point it at a consumer's staging deployment.
+`./scripts/e2e.sh scripts/<name>-test.mjs` runs one; `./scripts/e2e-all.sh` runs them all. Both
+propagate the exit code. **Never run the sweep alongside `pnpm test` on one machine, and never
+run two scripts in one database.** `.claude/rules/e2e.md` has the knobs and the conventions for a
+new script; it loads when you work in `scripts/`.
 
 ## Local login
 
@@ -264,38 +169,14 @@ than a scatter.
 
 ## The two ledgers
 
-**D1 migrations** (`migrations/`). **There are seventeen: `0001`–`0008`, `0010`, `0011`, `0013`, `0014`, `0015`, `0016`, `0017`, `0019` and `0020`.**
-`0001_init.sql` holds the base schema — the ten that preceded it were collapsed into
-it (`docs/specs/README.md` keeps the record of what each added) — and `0002`–`0010`
-landed on top, five of them on 2026-09-06 with specs 28–33. **`0009` is a permanent
-gap**: nothing will ever take it, because a migration numbered below `0010` cannot
-alter the `forms` tables that `0010` creates on a fresh database (wrangler applies by
-numeric prefix, so it would run before they exist). `0011_sites.sql` (spec 23) landed
-2026-09-29; it is the first migration that is not purely additive, and `UPGRADING.md`
-says what that costs. **`0012_users_role_contract.sql` is claimed and is the release
-after**: it drops `users.role` and `users.role_from`, and must not be written or
-applied until the `0011` release is deployed everywhere it will go.
-`0013_site_brands.sql` (spec 34) landed 2026-09-30 ahead of the unwritten `0012` — a
-stand-in `0012` applied after it on a local database, so the order costs nothing.
-`0014_form_logic.sql` (spec 35) landed 2026-10-19: two additive columns, `forms.layout`
-(sections) and `form_responses.unasked`, both read by the release that carries them, so
-it must be applied before that Worker is deployed.
-`0015_draft_data.sql` (issue #82) landed 2026-10-22: one nullable column, `stories.draft_data`, a JSON mirror
-of the draft's root scalars written by the story Durable Object, selected by the Data list of the release
-that carries it, so it must be applied before that Worker is deployed.
-`0016_option_sources.sql` (spec 37) landed 2026-11-03: the `option_lists` table and
-`form_responses.option_labels`, both read by the release that carries them, so it must be applied
-before that Worker is deployed. `0017_form_actions.sql` (spec 36) landed 2026-11-03: `forms.actions`,
-the `form_deliveries` log and `form_refusals` (refused attempts, for the rate limit), read by the same
-release, so it must be applied before that Worker is deployed. v1.3.0 is roll-forward only
-(`UPGRADING.md`, "v1.3.0 is roll-forward only"). `0018` is spec 39's claim, not on disk.
-`0019_asset_access.sql` (spec 43) landed 2026-11-16 ahead of it, as `0013` did before `0012`: four
-nullable columns (`assets.access`, `assets.effective_access`, `asset_folders.access`,
-`asset_folders.effective_access`) and the `asset_purges` queue, all read or written by the release that
-carries them (v1.6.0), so it must be applied before that Worker is deployed. v1.6.0 is roll-forward only
-(`UPGRADING.md`, "v1.6.0 is roll-forward only"). `0020_upload_tickets.sql` (spec 48) landed 2026-12-02 and is
-the table behind `create_upload`'s URLs, read and written by the release that carries it (v1.9.0), so it must be
-applied before that Worker is deployed; rolling back is safe. Next free is `0021`.
+**D1 migrations** (`migrations/`). `UPGRADING.md`'s ledger says what each one does and when to
+apply it; `docs/specs/README.md` records which spec claimed which number. What bites:
+
+- **`0009` is a permanent gap**: nothing will ever take it.
+- **`0012_users_role_contract.sql` is claimed and unwritten.** It drops `users.role` and
+  `users.role_from`, and must not be written or applied until the `0011` release is deployed
+  everywhere it will go.
+- `0018` is spec 39's claim, not on disk. Next free is `0021`.
 
 A new one is the next number and normally a plain `alter table`, but rebuilding a
 table — `stories` included — is fair game when the shape is wrong. **A new migration
@@ -548,35 +429,6 @@ are free to go the next time that code is touched.
   still exists and "used by N" is still a true warning about it. Two builders
   (`clearIndexStatements`, `clearInboundRefStatements`) rather than one with a flag,
   and `records.test.ts` pins the difference against a later tidy-up that merges them.
-- **One focus trap, in `admin/hooks/useFocusTrap.ts`.** All six admin dialogs use it:
-  focus in on open, back to the opener on close, Tab cycle, Escape. Do not hand-roll a
-  seventh — and note `autoFocus` fights it, because React applies it during commit,
-  before the trap reads `activeElement` to remember the opener. The admin's toast is a
-  permanently mounted `role="status"` live region; making it conditional again breaks
-  announcement, which is why the unconditional render carries a comment.
-- **`tokens.css`'s global layer is opt-in, and a subtree that forgets it looks like a
-  padding bug.** Everything in that file outside `:root` is scoped under
-  `.folio-ui` — deliberately, because the admin mounts into a *host's* document and
-  must not restyle it. Apply it with `scoped()` from `admin/ui/scope.ts`, never a
-  string literal. Without it a subtree silently loses `box-sizing: border-box`, so
-  **every `width: 100%` control is its own padding-plus-border wider than its parent
-  and is clipped at the parent's edge** — plus the one focus treatment, the UI font
-  and the reduced-motion override.
-
-  This shipped. For the whole eight-phase port the class was on `Kitchen.tsx` and
-  nowhere else — the design system was reviewed on the kitchen-sink page, the one
-  page that had it — so in the real admin every inspector input and every record
-  field was 18px too wide. It was reported as "the right panel has no padding",
-  three components away from the omission.
-
-  **A portal must re-declare it**: `createPortal` moves a subtree to `document.body`,
-  outside the shell, and CSS scoping does not follow. Four surfaces portal today and
-  each carries it. `test/unit/admin/ui-scope.test.ts` asserts that, and that
-  `color-scheme` is the only real property allowed outside the scope (the user agent
-  reads it for the scrollbar; a subtree cannot reach that).
-- **A hover-only control must not hold layout, and a `.ticked`-style edge must not be
-  an inset `box-shadow`.** An inset shadow is clipped by the border radius, so a 2px
-  left edge on a rounded row draws a curved bracket `(`, not a bar. `List.module.css`
   uses a `::before`. Both of these are UI-review findings that no test could catch.
 - **Only `dist/` ships, and `folio-source` is the one way into `src/`.** `files` carries no `src/`,
   `evals/` or `examples/starter/dist`; every `exports` subpath (render and preview included)
@@ -587,109 +439,17 @@ are free to go the next time that code is touched.
   by relative path and do not use it. `release.mjs`'s smoke test fails if the installed package has
   a `src/`, and fetches `folio/preview` from the starter's dev server to show the client
   environment resolves `dist/`. `preview.css` ships beside `dist/preview.js` (esbuild `copy` loader).
-- **The admin ships prebuilt, and what it imports is a devDependency.** `scripts/build-admin.mjs`
-  (run by `prepare` and `pnpm build`) bundles `src/admin/main.tsx` with esbuild, React and
-  tiptap inlined, into `dist/admin/`; the Vite plugin emits it at the build root (and serves it
-  from `dist/` in dev), so a consumer compiles none of it.
-  A package the admin imports belongs in `devDependencies`, never `dependencies`: a runtime
-  dependency would put the editor back in every consumer's `node_modules`. The admin may
-  code-split (`splitting`, ESM): chunks are `folio-admin-<hash>.js`, emitted beside the entry,
-  and esbuild puts a chunk's CSS in the entry's `folio-admin.css`, which is the one file linked.
-  The demo alone compiles from source (`adminFromSource`), which is why its `vite.config.ts`
-  carries the tiptap `optimizeDeps`/`dedupe` block the plugin used to.
+- **Admin UI invariants are in `.claude/rules/admin.md`**, which loads when you work in
+  `src/admin/`: one shared focus trap, `scoped()` on every subtree and portal, no hover-only
+  control that holds layout, and what the admin imports is a devDependency, never a dependency.
 
 ## Releasing
 
-**This repository is the package.** `package.json` is at the root, `src/`,
-`test/` and `migrations/` beside it, and `docs/`, `examples/` and `scripts/` are
-siblings that `files` does not ship. `github:brendanmckenzie/folio#vX.Y.Z` finds
-the `package.json` where npm expects it, so **`git push` is the whole of
-publishing** and `origin/main` is what consumers install.
-
-**This replaced a `git subtree split` in August 2026**, and the history is worth
-knowing only so nobody reintroduces it. The package used to live in
-`packages/folio/`, npm cannot install from a subdirectory of a git dependency, so
-a second repository held a split of that one directory with the package hoisted
-to its root. Two unrelated histories, re-derived on every release, which had to
-stay byte-identical or every pinned SHA was orphaned. All of that machinery was
-paying for the subdirectory. The subdirectory is gone.
-
-What survives from it, because it was never about the split:
-
-- **The gates run twice.** `ci.yml` runs them on every pull request (`check` and `test`
-  on separate runners) and `gate` is required to merge, and it fails if any job it
-  needs failed or was cancelled; `release.mjs` runs them again, locally, before it
-  publishes and again in `release.yml` for a tag. It refuses to publish if any fails.
-- **A pinned tag or SHA keeps resolving** as long as it stays reachable from a
-  pushed ref, so a release is additive for everyone who has not bumped. Consumers
-  pin an exact `vX.Y.Z` tag from 1.0.0 (`#semver:` ranges are unsupported on purpose,
-  see `UPGRADING.md`), and their lockfile records the commit it resolved to; today
-  that is two private sites.
-- **A tag is never moved or deleted.** A repository ruleset blocks update and
-  delete of `v*` tags, which is the real protection, and `release.mjs` backs it up
-  by refusing a tag whose remote copy points at a different commit than the one
-  it is releasing (`--tag` locally, always in `--ci`, where it reads the remote's
-  current answer rather than the ref the run started from). A mistake in a pushed
-  tag is a new patch version, not a retag.
-- **A non-fast-forward push is refused**, because it would orphan those pins.
-
-Changes reach `main` only through a squash-merged pull request that passed `gate`.
-A release is a tag on a commit that has merged:
-
-1. Bump `package.json` `version` to `X.Y.Z` in a PR and merge it. The same PR bumps
-   `FOLIO_VERSION` in `src/server/version.ts` (MCP serverInfo reports it, and
-   `folio upgrade --url` trusts it), and gives `upgrade-ledger.json`'s entry for
-   `X.Y.Z` its `date`, its migrations and the exact `###` headings naming `vX.Y.Z`;
-   the version and ledger tests enforce all three, and `release.mjs --tag`/`--ci`
-   refuses a tag whose version is not the ledger's newest release.
-2. `git tag -a vX.Y.Z <sha-on-main> -m vX.Y.Z && git push origin vX.Y.Z` (annotated, so
-   it is a permanent ref).
-3. `release.yml` runs `node scripts/release.mjs --tag --ci` as five jobs at once, one
-   `--stage` each (`verify`: tag matches `package.json`, sits on `main`, is not a moved
-   tag; `tests`; `static`: biome and typecheck; `e2e`: the sweep; `smoke`: the consumer
-   smoke test), then a `release` job that `needs` all five creates the GitHub Release,
-   so any failed or cancelled stage means no Release. They are separate runners and not
-   parallel processes because the workers tests and the sweep must not share a machine.
-   Locally, with no `--stage`, the stages run in that order on one machine. Its notes are the
-   `UPGRADING.md` `###` entries whose heading names the tag (for example
-   `### Roles move (v1.0.0)`), then the generated commit list.
-
-Dry run first with Actions > release > Run workflow, giving the tag; it runs the
-same gates and creates nothing.
-
-The local script still exists for a pre-flight:
-
-```
-node scripts/release.mjs           # gate, smoke-test, print the push command
-node scripts/release.mjs --tag     # …and the end-to-end sweep
-node scripts/release.mjs --smoke-only  # just the consumer smoke test, on the working tree
-```
-
-It refuses a dirty tree or a branch other than `main`, runs the three gates by
-exit code, then **installs this repo the way a consumer does** — `git+file:`
-against itself, so it runs before the push — and checks that every `exports`
-subpath resolves, that the built entries still export the names a host cannot do
-without (`anchors` in `smokeTest`: add to it when a name joins the contract), and that the consumer-facing documents are in the installed
-package. It then runs a **consumer boots** stage: `folio init`, the starter's own
-`npm install` against the commit under test, `folio doctor --json` before and after
-`db:local` (failing only on `d1.local`, then passing), `folio add block` and the
-host's typecheck, `folio upgrade --json` (which must answer `hops: []`), `vite dev`
-(which must answer `/` and `/folio/login` with no CommonJS error and no 5xx, and pass
-`doctor --url … --check server.mounted`), and `npm run build`. A consumer's
-dev server takes `dist/` for `folio/server`, not the private `folio-source`-condition
-source Folio's own demo resolves, so React's CommonJS entries reach workerd raw
-there and nothing else in the gates sees it. That is the only check that exercises
-the package's own `prepare` build and the package running: the three gates run
-against the workspace, and nobody installs the workspace.
-
-`--smoke-only` runs just the smoke test against the working tree, snapshotted to a
-throwaway ref so uncommitted work can be installed. It cannot publish, so it skips
-the clean-tree and branch refusals, and it refuses `--push`, `--tag`, `--ci` and
-`--force`. It needs the network, for the starter's dependencies.
-
-`--force` exists for exactly one act, the cutover from the old split history,
-whose commits are unrelated to these by construction. It is not a way past a
-conflict.
+**This repository is the package**, installed from git, so `origin/main` is what consumers get.
+Changes reach `main` only through a squash-merged pull request that passed `gate`. **A tag is
+never moved or deleted** (a mistake is a new patch version), and a non-fast-forward push is
+refused because it would orphan consumers' pins. `--force` is not a way past a conflict. The
+steps are in the `folio-release` skill (`.claude/skills/folio-release/SKILL.md`).
 
 ## Where things live
 
@@ -727,106 +487,15 @@ section recording what actually landed, where the spec was wrong, and what was
 deferred. Read the notes, not just the plan: several specs' Ground truth was accurate
 when written and stale by the time it was built.
 
-Specs 40 (authoring guidance and content checks, `content-model/authoring-guidance.md`) and 41 (the agent CLI, `foundation/agent-cli.md`) were built 2026-11-04 and ship together as v1.4.0 (ledger date 2026-11-05); neither adds a migration or touches the wire. 40 added `GET {base}/api/v1/documents/:id/check` and the seventeenth MCP tool, `check_document`; 41 added `folio doctor`, `folio upgrade`, `folio add block` and `folio preview block`, and `upgrade-ledger.json`.
+What each finished spec shipped, and in which version, is in `docs/specs/README.md`, the spec's own
+Implementation notes and `CHANGELOG.md`. Check a spec's own stamp before believing any summary of
+its status, and do not add per-spec history to this file. A migration number in a draft is a
+claim: whichever builds first takes the next free number and the others restamp.
 
-Spec 45 (record preview without a host page, `content-model/record-preview-root.md`) was built 2026-11-17 and
-ships as v1.8.0, with no migration and no wire change: `previewRoot` on a `record` type, a blank instance of
-a brand block that `previewPage(rt, bindings, null, { root, record })` draws with no story and no stored page.
-`previewBranch` reads `?record=` **before** the page at the path, and a `previewRoot` type never reads the
-path; a fourth `previewPage` caller with a story is unchanged. Its Implementation notes record where the plan
-was wrong.
+Ordered listings by an `indexed` field have their own trap: read `.claude/rules/query.md` before
+changing `runQuery` or `indexedOrderSql`.
 
-Spec 46 (singleton preview without a host page, `content-model/singleton-preview-root.md`) was built
-2026-11-18 and ships as v1.8.1, same shape: `previewRoot` on a global, drawn by
-`previewPage(rt, bindings, null, { root, as })` with the unchanged `&as=` bootstrap (the page is never
-hydrated, so the frame is told nothing). `previewBranch` answers it after the record branch and before the
-page lookup; a singleton without `previewRoot` takes the unchanged path. A singleton that is not one of
-`globals` may not declare it.
-
-**An ordered listing by an `indexed` field is one capped index walk, and `contentSql` is the oracle (v1.8.2).**
-`runQuery` runs `indexedOrderSql`'s statement (three `union all` arms: numeric value, text-only value, no value;
-`cross join` from `content_index` so the walk stays the outer loop; a later arm gated behind a leading
-`select 1 where …` row, because a `where` term would not stop the scan) in place of `contentSql`'s `left join`
-statement, which stays exactly as it was, is the fallback, and is what `test/workers/query-order.test.ts`
-compares every page against. **`content_index` has no type or site column**, so the walk is capped
-(`WALK_FACTOR`, `WALK_SLACK`) in rows *read* (it orders by the one index column only, because the full sort key
-makes SQLite read and sort a whole tie group, and trusts only rows strictly before its K-th value) and a page it
-cannot fill falls back to the old statement; `query-order-cost.test.ts`
-asserts rows read at thousands of rows for the shapes that go wrong (a field shared with a larger type, a small
-site beside a large one, a selective filter, a boolean or few-valued field). Change either test's subject and both are the guard. `ord`,
-`publishedAt`, `title` and search never take the new path. `querySlice` is its own method, **not** an option on
-`query`, so `query`'s type (and `Awaited<ReturnType<…>>` of it) is what it was; `query-types.test.ts` pins that.
-
-Spec 48 (MCP uploads without base64, `platform/mcp-upload-handoff.md`) was built 2026-12-02 and ships as v1.9.0
-with `0020_upload_tickets.sql` and no wire change. It adds the twentieth MCP tool `create_upload` (a pathless,
-`narrowed` tool that mints a ten-minute, single-use `PUT {base}/upload/:ticket` URL), `upload_asset`'s `url` and a
-256 KB cap on its `data`; `PUT` and `POST /api/v1/assets` share `ingestUpload`. Its Implementation notes record where
-the plan was wrong and the review's findings.
-
-Spec 44 (admin extensions, `platform/admin-extensions.md`) was built 2026-11-17 and ships as v1.7.0, with no migration and
-no wire change (`PROTOCOL_VERSION` stays at 5; the host-page frames are their own public protocol). It adds
-`folio.editor`, `folio.requireEditor`, `folio.signInUrl` and `folio.originAllowed`, `admin.pages` and the
-`folio/host` and `folio/host.css` exports, `select({ optionsFrom })` with the per-brand `optionSources` registry, the
-nineteenth MCP tool `list_field_options`, the `unavailable` error code, two check names and `panels`. Its
-Implementation notes record where the plan was wrong; the browser pass on the demo (the iframe's joint history,
-the mirror, the look) is the owner's before tagging.
-
-Spec 43 (visitor access for media-library files, `platform/asset-access.md`) was built 2026-11-16 and
-ships as v1.6.0 with `0019_asset_access.sql` (issue #178). It adds `gate.allowsAsset`, `gate.assetDenied`,
-the top-level `assetSigning`, `folio.signAsset` and `page.signAsset`, the `asset_purges` queue, the
-eighteenth MCP tool `update_asset`, the `assetAccessChanged` hook and `POST {base}/api/assets/purge-all`;
-no wire change. Its Implementation notes record where the plan was wrong, and `scripts/cache-probe.mjs
---asset` is the only check that a purge reaches every copy, so run it on a consumer's staging before
-tagging a release that touches the asset route, the tags or the queue.
-
-Specs 36 (form actions), 37 (form option sources) and 38 (form steps and the `folio/form` hook, `content-model/form-steps.md`) were built 2026-11-03/04 and released together as v1.3.0 on 2026-11-04, after the owner's browser review on multi-brand-host staging; 38 adds no migration. `folio/form` joined the seven code subpaths (`core`, `engine`, `server`, `vite`, `form`, `render`, `preview`) that `exports` carries beside `./admin-entry`, and `release.mjs`'s anchors check `dist/form.js`. Spec 44 adds two entries, `./host` (code, so anchored on `dist/host.js`) and `./host.css` (the file `dist/admin/folio-host.css`): eight code subpaths, and `./admin-entry` and `./host.css` as files.
-
-**Specs 1–22, 24–38, 40, 41, 43, 44 and 48 are done** (36–38 in v1.3.0, 40 and 41 in v1.4.0, 43 in v1.6.0, 44 in v1.7.0, 48 in v1.9.0; 39 and 42 are `draft`) — 34 (`foundation/multi-brand.md`) since the owner's
-browser pass on staging, 2026-10-01. **23 (`foundation/multi-site.md`, XL) is built** and
-merged to `main` (2026-09-29) and stamped `review` until its staging
-verification is recorded; its plan is `docs/multi-site-plan.md`. (This said "two are `draft`" until 2026-09-29, with 33
-among them, long after 33 landed as `0010_forms.sql`.) 28, 29, 30, 31 and 32 were all
-built on the branch `specs-31-30-28-29` on 2026-09-05/06 and merged to `main`; each
-carries an `## Implementation notes` section recording where its plan was wrong,
-which is the half worth reading.
-
-**They built in the order 31 → 30 → 28 → 29 → 32, and 33 follows** (owner,
-2026-09-05), which is not the order they are numbered in — the numbers were assigned when they were drafted and
-are identities, not a queue. Each spec's header carries its place. **31 is done**
-(`ebd45e6`, `41cd2e2`) and 30 is part-built. Three of the four gaps between them are
-hard constraints and one is sequencing:
-
-- **29 after 28**, phases 1–2: the provider union, `completeSignIn`,
-  `sessions.provider`, `auth/jwt.ts`.
-- **30 after 31.** This paragraph used to say "30 and 31 have no ordering
-  constraint" and that stopped being true on 2026-09-05, when 30 gained decision 11:
-  a search on a gated deployment is scoped to `gate.public` unless the caller filters
-  the field, compiled from 31's `ResolvedGate`. Without it, 30 and 31 are each
-  internally consistent and the pair leaks — `snippet()` returns a marked extract of
-  exactly the prose `redactDoc` withholds, so an unfiltered search page renders the
-  paywalled half of a gated document with the matched words highlighted. Build 30
-  first and you write the search path twice.
-- **32 after 29, before 23.** Its own checkpoint 8: landing the asset tables before
-  multi-site scopes every list route means 23 scopes them in the same pass instead of
-  retrofitting them.
-- **33 (`content-model/forms.md`, L) after 32, before 23**, its own header's sequence,
-  for the same reason: it adds tables and a list route, and 23 scopes every list route.
-- **23 after all of them**, and it is the older constraint: it scopes every list
-  route, so it and anything else reshaping a list route must not land out of order.
-
-Migration numbers in the drafts are claims. **On the decided order: 31 carries none,
-30 takes `0005` (landed), 28 takes `0006` (landed), 29 takes `0007`, 32 takes `0008`,
-33 takes `0010`, and 23 restamped to `0011` and `0012` (2026-09-29) once `0009` proved unusable.** The old rule still governs if the order
-moves again — whichever builds first takes the next free number and the others
-restamp, which is exactly what 23 just did.
-
-This paragraph said "18 (`foundation/pagination.md`) is the current one and is
-`draft`" until 2026-08-29, long after pagination and its API-prefix move had landed
-in full, and it listed 25 and 26 as drafts until 2026-09-05, a week after both had
-shipped. A `draft` stamp in this file is a claim about a moving target; check the
-spec's own stamp before believing it.
-
-One rule from it is worth knowing before adding any route: **a version segment is a
+One rule from spec 18 (`foundation/pagination.md`) is worth knowing before adding any route: **a version segment is a
 promise.** `{base}/api/v1/*` is a contract with somebody's script; `{base}/api/*`
 with no version is internal to the admin and may change shape in any commit. A
 workers test pins the partition, so adding `{base}/api/v1/stories` by reflex fails
