@@ -142,8 +142,7 @@ function newTxId(): string {
 
 /** What `applyTransaction` hands back: the delta it logged, or why it refused. */
 type TransactionResult =
-  | { ok: true; delta: Delta; replay: boolean }
-  | { ok: false; reason: string };
+  { ok: true; delta: Delta; replay: boolean } | { ok: false; reason: string };
 
 export interface StoryDOConfig<Env> {
   /**

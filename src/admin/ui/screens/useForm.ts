@@ -13,8 +13,7 @@ import { messageOf } from "./useContent";
  */
 
 export type SaveResult =
-  | { ok: true; form: Form }
-  | { ok: false; conflict: boolean; message: string };
+  { ok: true; form: Form } | { ok: false; conflict: boolean; message: string };
 
 export interface FormDetail {
   form: Form | null;

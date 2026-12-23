@@ -1087,9 +1087,10 @@ describe("runDescribe", () => {
 
     let reads = 0;
     const db = new Proxy(env.DB, {
-      get(t, prop, receiver) {
-        const value = Reflect.get(t, prop, receiver);
-        if (prop !== "prepare") return value;
+      get(t, prop) {
+        const value = Reflect.get(t, prop, t);
+        // Bound to the real object: D1's methods use private fields a proxy does not carry.
+        if (prop !== "prepare") return typeof value === "function" ? value.bind(t) : value;
         return (...args: unknown[]) => {
           // The vocabulary read, and nothing else: `asset_taggings` is a
           // different table and the insert below must not be counted as one.

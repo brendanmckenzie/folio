@@ -800,19 +800,25 @@ describe("resolve(): narrowed, and collections", () => {
 
   it("costs no query at all for a document with nothing to resolve", async () => {
     let queries = 0;
-    const counted = new Proxy(env.DB, {
-      get(target, prop, receiver) {
-        const value = Reflect.get(target, prop, receiver);
-        if (prop === "prepare") {
-          queries++;
-          return (...args: unknown[]) =>
-            (value as (...a: unknown[]) => unknown).apply(target, args);
-        }
-        return value;
-      },
-    }) as D1Database;
+    // Methods run on the real object: D1's use private fields, which a proxy does not carry.
+    // A session is wrapped too, so a query made through one is counted.
+    const counted = <T extends object>(db: T): T =>
+      new Proxy(db, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target);
+          if (typeof value !== "function") return value;
+          return (...args: unknown[]) => {
+            if (prop === "prepare") queries++;
+            const out = value.apply(target, args);
+            return prop === "withSession" ? counted(out) : out;
+          };
+        },
+      });
 
-    await folio.resolve({ ...env, DB: counted } as Cloudflare.Env, insightDoc({ title: "Alone" }));
+    await folio.resolve(
+      { ...env, DB: counted(env.DB) } as Cloudflare.Env,
+      insightDoc({ title: "Alone" }),
+    );
     expect(queries).toBe(0);
   });
 });

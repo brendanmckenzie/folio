@@ -107,8 +107,7 @@ export interface CheckContext<
 }
 
 export type CheckResult<C extends string> =
-  | { ok: true; reply?: Readonly<Record<string, string | number>> }
-  | { ok: false; code: C };
+  { ok: true; reply?: Readonly<Record<string, string | number>> } | { ok: false; code: C };
 
 export interface DeliverContext<
   I extends Record<string, ActionInputDef>,

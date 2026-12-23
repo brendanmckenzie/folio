@@ -101,9 +101,7 @@ export function clipSelector(uid: string): string {
 /* -------------------------------------------------------------- target --- */
 
 export type PreviewTarget =
-  | { kind: "page"; url: string }
-  | { kind: "global"; url: string }
-  | { kind: "none" };
+  { kind: "page"; url: string } | { kind: "global"; url: string } | { kind: "none" };
 
 /**
  * `draftUrl` when the document has one (`withUrls`, decision 5) — a routed

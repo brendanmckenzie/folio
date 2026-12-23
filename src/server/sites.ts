@@ -221,9 +221,7 @@ export interface ResolvedSites {
  *   site: the host's own routing answers.
  */
 export type SiteRoute =
-  | { kind: "admin" }
-  | { kind: "site"; site: SiteRef; surface: Surface }
-  | { kind: "none" };
+  { kind: "admin" } | { kind: "site"; site: SiteRef; surface: Surface } | { kind: "none" };
 
 export function routeRequest(
   sites: ResolvedSites,
