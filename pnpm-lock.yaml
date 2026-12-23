@@ -10,8 +10,6 @@ overrides:
   prosemirror-view@<1.42.3: 1.42.7
   fast-uri@<3.1.9: 3.1.9
 
-pnpmfileChecksum: sha256-D8UpnVk/itjBlYEFEkCF4QV+w9vEE3vFnNHb3TpHyUE=
-
 importers:
 
   .:
@@ -72,7 +70,7 @@ importers:
         specifier: ^7.1.2
         version: 7.1.2
       vite:
-        specifier: ^8.3.6
+        specifier: ^8.4.4
         version: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)
 
   examples/demo:
