@@ -249,15 +249,6 @@ describe("resolveAsset (decorateAsset)", () => {
     ).toBeNull();
   });
 
-  it("points a HEIC's src at a JPEG, and its variants at the plain key", () => {
-    const heic = { key: "a.heic", filename: "a.heic", contentType: "image/heic" };
-    const resolved = resolveAsset(assetValue(heic), resolution)!;
-    expect(resolved.isImage).toBe(true);
-    expect(resolved.src).toBe("/folio/asset/a.heic?f=jpeg");
-    expect(resolved.srcFor({})).toBe("/folio/asset/a.heic?f=jpeg");
-    expect(resolved.srcFor({ width: 400 })).toBe("/folio/asset/a.heic?w=400");
-  });
-
   describe("srcFor", () => {
     it("builds a query string from the requested transform", () => {
       const resolved = resolveAsset(assetValue({ key: "a.jpg" }), resolution)!;

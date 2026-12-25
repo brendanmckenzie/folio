@@ -1234,8 +1234,8 @@ library can hold a PDF without that PDF ever becoming a page on your origin.
 
 **HEIC, the iPhone's photo format, is stored as `image/heic` and converted on the
 way out.** Only Safari displays one, so previews and every `srcFor()` variant are
-converted by the Images binding, `src` is a full-size JPEG (`?f=jpeg`), and the bare
-`/folio/asset/:key` is the original as a download. With no `images` binding there
+converted by the Images binding, the plain `/folio/asset/:key` (`src`) answers a
+full-size JPEG, and `?original=1` downloads the file as uploaded. With no `images` binding there
 is nothing to convert it, and it stays broken outside Safari. A HEIC uploaded
 before 1.9.3 was stored as `application/octet-stream`; upload it again.
 

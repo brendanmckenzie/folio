@@ -1092,7 +1092,7 @@ export const SANDBOXED_CONTENT_TYPES: ReadonlySet<string> = new Set(["image/svg+
  * Types **transformed but never served inline**: the mirror image of
  * `SANDBOXED_CONTENT_TYPES`. HEIC is what an iPhone's camera writes. The Images
  * binding decodes it, but of the browsers only Safari does, so a variant is an
- * ordinary WebP or JPEG and the original is a download.
+ * ordinary WebP or JPEG and the original (`?original=1`) is a download.
  */
 export const TRANSFORM_ONLY_CONTENT_TYPES: ReadonlySet<string> = new Set([HEIC_CONTENT_TYPE]);
 

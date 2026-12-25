@@ -18,8 +18,8 @@ showing no preview.
 - **HEIC photos show previews.** An iPhone photo was stored as `application/octet-stream`, so it had no
   thumbnail, was missing from the Images filter and could not be resized. It is now recognised by its bytes,
   stored as `image/heic` and converted by the Images binding: thumbnails, `srcFor()` variants and AI
-  descriptions work, and a resolved asset's `src` is a full-size JPEG (`?f=jpeg`) because only Safari displays
-  HEIC itself. Downloading still gives the original. A HEIC uploaded before this release must be uploaded again.
+  descriptions work, and the asset's plain URL answers a full-size JPEG, because only Safari displays HEIC
+  itself. The admin's Download still gives the original (`?original=1`). A HEIC uploaded before this release must be uploaded again.
 
 ## 1.9.2
 

@@ -23,6 +23,7 @@ import {
   isInlineContentType,
   isStoredContentType,
   isTransformableContentType,
+  TRANSFORM_ONLY_CONTENT_TYPES,
 } from "./validate";
 import { type AssetFilter, type AssetSort, DEFAULT_ASSET_SORT } from "../core/assets";
 import { folderSiteOf, subtreeWhere } from "./asset-folders";
@@ -1116,6 +1117,9 @@ function canonicalTransformRequest(
   return new Request(`${origin}${pathname}${query ? `?${query}` : ""}`);
 }
 
+/** Asks for the stored bytes of a type whose plain URL is converted (`?original=1`). */
+const ORIGINAL_PARAM = "original";
+
 /** The query parameter that separates a gated variant's Cache API key from a public one's. */
 const PRIVATE_KEY_PARAM = "__folio_private";
 
@@ -1143,7 +1147,7 @@ export async function serveAsset(
   bucket: R2Bucket,
   images: ImagesBinding | undefined,
   key: string,
-  transform: AssetTransform & { focal?: { x: number; y: number } },
+  requested: AssetTransform & { focal?: { x: number; y: number } },
   request: Request,
   logger: FolioLogger = console,
   mode: ServeMode = "public",
@@ -1157,6 +1161,17 @@ export async function serveAsset(
   // allowlists existed — downloads rather than rendering as HTML on this origin.
   const stored = object.httpMetadata?.contentType ?? "";
   const contentType = isStoredContentType(stored) ? stored : DOWNLOAD_CONTENT_TYPE;
+
+  // A HEIC's plain URL answers a full-size JPEG, because it is what a page puts in an
+  // `<img>` and only Safari displays the original, which has a URL of its own. Not a
+  // query on `ResolvedAsset.src`: hosts append their own transform to that string.
+  const unsized = !(requested.width || requested.height || requested.format);
+  const transform =
+    unsized &&
+    TRANSFORM_ONLY_CONTENT_TYPES.has(contentType) &&
+    !new URL(request.url).searchParams.has(ORIGINAL_PARAM)
+      ? { ...requested, format: "jpeg" as const }
+      : requested;
 
   const wantsTransform = Boolean(transform.width || transform.height || transform.format);
   // A transform only ever runs for a GET: the Cache API can only ever hold a

@@ -274,14 +274,18 @@ describe("transform query: clamped, never rejected", () => {
 describe("transform responses are wrapped in the Cache API, keyed on the full URL", () => {
   function fakeImages(outputBytes: ArrayBuffer, contentType: string) {
     let invocations = 0;
+    const formats: string[] = [];
     const transformer: ImageTransformer = {
       transform: () => transformer,
       draw: () => transformer,
-      output: async () => ({
-        response: () => new Response(outputBytes, { headers: { "content-type": contentType } }),
-        contentType: () => contentType,
-        image: () => new ReadableStream(),
-      }),
+      output: async (options) => {
+        formats.push(options.format);
+        return {
+          response: () => new Response(outputBytes, { headers: { "content-type": contentType } }),
+          contentType: () => contentType,
+          image: () => new ReadableStream(),
+        };
+      },
     };
     const images = {
       input: () => {
@@ -293,7 +297,7 @@ describe("transform responses are wrapped in the Cache API, keyed on the full UR
       },
       hosted: {},
     } as unknown as ImagesBinding;
-    return { images, invocations: () => invocations };
+    return { images, invocations: () => invocations, formats };
   }
 
   it("serves the second identical transform request from cache, without a second Images invocation", async () => {
@@ -314,14 +318,14 @@ describe("transform responses are wrapped in the Cache API, keyed on the full UR
     );
   });
 
-  it("transforms a HEIC, and serves its original as a download", async () => {
+  it("transforms a HEIC, even at its plain URL, and downloads the original on request", async () => {
     const heic = new TextEncoder().encode("\0\0\0\x18ftypheic\0\0\0\0mif1heic");
     const { asset } = await (await upload("photo.heic", "application/octet-stream", heic)).json<{
       asset: AssetRow;
     }>();
     expect(asset.contentType).toBe("image/heic");
 
-    const { images, invocations } = fakeImages(new Uint8Array([9]).buffer, "image/webp");
+    const { images, invocations, formats } = fakeImages(new Uint8Array([9]).buffer, "image/webp");
     const serve = (query: string) => {
       const req = new Request(`${BASE}/asset/${asset.key}${query}`);
       const transform = parseTransform(new URL(req.url).searchParams);
@@ -332,11 +336,17 @@ describe("transform responses are wrapped in the Cache API, keyed on the full UR
     expect(preview.headers.get("content-disposition")).toBe("inline");
     expect(invocations()).toBe(1);
 
-    const original = await serve("");
+    // The plain URL is what a page renders, and hosts append their own `?w=` to it.
+    formats.length = 0;
+    expect((await serve("")).headers.get("content-disposition")).toBe("inline");
+    expect(formats).toEqual(["image/jpeg"]);
+    expect(invocations()).toBe(2);
+
+    const original = await serve("?original=1");
     expect(original.headers.get("content-type")).toBe("image/heic");
     expect(original.headers.get("content-disposition")).toBe("attachment");
     expect(new Uint8Array(await original.arrayBuffer())).toEqual(heic);
-    expect(invocations()).toBe(1);
+    expect(invocations()).toBe(2);
   });
 
   it("does not share a cache entry across a different query string", async () => {

@@ -663,6 +663,10 @@ describe("what a tile and a cell read", () => {
     expect(thumbUrl("/folio", row(), 320)).toBe("/folio/asset/ast_abc123-photo.jpg?w=320&f=webp");
     // And the download link is the original, untransformed.
     expect(originalUrl("/folio", row())).toBe("/folio/asset/ast_abc123-photo.jpg");
+    // A HEIC's plain URL answers a JPEG, so its original is asked for by name.
+    expect(originalUrl("/folio", row({ key: "a.heic", contentType: "image/heic" }))).toBe(
+      "/folio/asset/a.heic?original=1",
+    );
   });
 
   it("shows a relative stamp, coarsening as it ages", () => {
