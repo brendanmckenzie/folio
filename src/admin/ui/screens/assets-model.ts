@@ -19,7 +19,7 @@
 import type { AssetFilter, AssetFolder, AssetSort, AssetTag } from "../../../core/assets";
 import type { Doc, Json } from "../../../core/doc";
 import type { ManifestAssetAccess, SchemaIndex } from "../../../core/schema";
-import { type AssetValue, isImageAsset } from "../../../core/values";
+import { type AssetValue, HEIC_CONTENT_TYPE, isImageAsset } from "../../../core/values";
 import type { AssetRow as ServerAssetRow } from "../../../server/assets";
 
 /**
@@ -614,7 +614,8 @@ export function extensionOf(filename: string): string {
  * An SVG that *did* pass the sniff is stored as `image/svg+xml`, served inline
  * behind the sandbox CSP, and renders here — which is why this stayed a prefix
  * test rather than becoming a set membership check against `SERVED_CONTENT_TYPES`
- * when SVG was added.
+ * when SVG was added. A HEIC renders for the same reason: `thumbUrl` always asks for a
+ * WebP, and the transform route converts it.
  */
 export function isRenderableImage(row: Pick<AssetRow, "contentType">): boolean {
   return row.contentType.startsWith("image/");
@@ -642,9 +643,10 @@ export function thumbUrl(mount: string, row: Pick<AssetRow, "key">, width: numbe
 }
 
 /** The original bytes, untransformed — for a download link and for a file the
- * transform route will not touch. */
-export function originalUrl(mount: string, row: Pick<AssetRow, "key">): string {
-  return `${mount}/asset/${encodeURIComponent(row.key)}`;
+ * transform route will not touch. A HEIC has to ask: its plain URL answers a JPEG. */
+export function originalUrl(mount: string, row: Pick<AssetRow, "key" | "contentType">): string {
+  const url = `${mount}/asset/${encodeURIComponent(row.key)}`;
+  return row.contentType === HEIC_CONTENT_TYPE ? `${url}?original=1` : url;
 }
 
 /**

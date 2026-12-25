@@ -8,6 +8,19 @@ version is a removal or narrowing of the `exports` surface or of a `createFolio(
 config key. D1 migrations arrive in minor versions and are listed in
 [the schema ledger](UPGRADING.md#the-schema-ledger).
 
+## 1.9.3
+
+A patch release with no migration. Rolling back to 1.9.2 is safe; a HEIC uploaded in between goes back to
+showing no preview.
+
+### Fixed
+
+- **HEIC photos show previews.** An iPhone photo was stored as `application/octet-stream`, so it had no
+  thumbnail, was missing from the Images filter and could not be resized. It is now recognised by its bytes,
+  stored as `image/heic` and converted by the Images binding: thumbnails, `srcFor()` variants and AI
+  descriptions work, and the asset's plain URL answers a full-size JPEG, because only Safari displays HEIC
+  itself. The admin's Download still gives the original (`?original=1`). A HEIC uploaded before this release must be uploaded again.
+
 ## 1.9.2
 
 A patch release with no migration. It is additive, and rolling back to 1.9.1 is safe.

@@ -47,7 +47,7 @@ import { listTags } from "./asset-tags";
 import { filterBatch, idBatch, readCursor, reasonOf } from "./bulk-walk";
 import { bindChunks, type FolioDb } from "./db";
 import { FolioError } from "./errors";
-import { clampText, SERVED_CONTENT_TYPES } from "./validate";
+import { clampText, isTransformableContentType } from "./validate";
 import { signAssetUrl } from "./asset-signing";
 import type {
   DescribeInput,
@@ -327,9 +327,9 @@ async function renditionOf(
   const object = await deps.media.get(row.key);
   if (!object) return { media: row.contentType, bytes: new ArrayBuffer(0) };
 
-  // SVG is deliberately absent from `SERVED_CONTENT_TYPES`: vector, so a resize
+  // SVG is deliberately not transformable: vector, so a resize
   // means nothing, and the Images binding has no business parsing it.
-  if (deps.images && SERVED_CONTENT_TYPES.has(row.contentType)) {
+  if (deps.images && isTransformableContentType(row.contentType)) {
     try {
       const result = await deps.images
         .input(object.body)
