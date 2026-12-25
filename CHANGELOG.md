@@ -8,6 +8,15 @@ version is a removal or narrowing of the `exports` surface or of a `createFolio(
 config key. D1 migrations arrive in minor versions and are listed in
 [the schema ledger](UPGRADING.md#the-schema-ledger).
 
+## 1.9.4
+
+A patch release with no migration. The package is the same as 1.9.3 apart from its version number; take this one.
+
+### Fixed
+
+- **The release checks run under Vite 8.4.** The end-to-end sweep's parallel dev servers shared one Vite cache,
+  which 8.4 refuses, so 1.9.3 was tagged and never got a GitHub Release. Each server now has its own cache.
+
 ## 1.9.3
 
 A patch release with no migration. Rolling back to 1.9.2 is safe; a HEIC uploaded in between goes back to

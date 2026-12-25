@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { folio } from "folio/vite";
@@ -14,6 +15,9 @@ const stateDir = process.env.FOLIO_E2E_STATE;
 // `dist/`, the way an installed package does. Vite replaces the default conditions when
 // `resolve.conditions` is set, so they are spelled out.
 export default defineConfig({
+  // A Vite cache of its own per end-to-end run: servers sharing one race to rebuild the
+  // optimised dependencies, and since 8.4 Vite's dev lock refuses the second of them.
+  ...(stateDir ? { cacheDir: join(stateDir, "vite") } : {}),
   server: { port, strictPort: true },
   preview: { port, strictPort: true },
   environments: {
