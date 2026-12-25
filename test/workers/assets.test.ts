@@ -314,6 +314,31 @@ describe("transform responses are wrapped in the Cache API, keyed on the full UR
     );
   });
 
+  it("transforms a HEIC, and serves its original as a download", async () => {
+    const heic = new TextEncoder().encode("\0\0\0\x18ftypheic\0\0\0\0mif1heic");
+    const { asset } = await (await upload("photo.heic", "application/octet-stream", heic)).json<{
+      asset: AssetRow;
+    }>();
+    expect(asset.contentType).toBe("image/heic");
+
+    const { images, invocations } = fakeImages(new Uint8Array([9]).buffer, "image/webp");
+    const serve = (query: string) => {
+      const req = new Request(`${BASE}/asset/${asset.key}${query}`);
+      const transform = parseTransform(new URL(req.url).searchParams);
+      return serveAsset(env.MEDIA, images, asset.key, transform, req);
+    };
+    const preview = await serve("?w=320&f=webp");
+    expect(preview.headers.get("content-type")).toBe("image/webp");
+    expect(preview.headers.get("content-disposition")).toBe("inline");
+    expect(invocations()).toBe(1);
+
+    const original = await serve("");
+    expect(original.headers.get("content-type")).toBe("image/heic");
+    expect(original.headers.get("content-disposition")).toBe("attachment");
+    expect(new Uint8Array(await original.arrayBuffer())).toEqual(heic);
+    expect(invocations()).toBe(1);
+  });
+
   it("does not share a cache entry across a different query string", async () => {
     const key = "ast_cachetest2-photo.png";
     await env.MEDIA.put(key, PNG_1X1, { httpMetadata: { contentType: "image/png" } });

@@ -38,6 +38,7 @@ import {
   type SearchSort,
   type StoryFilter,
 } from "../core/story";
+import { HEIC_CONTENT_TYPE } from "../core/values";
 import { MAX_ASSET_TAGS, MAX_TAG_FILTER } from "./asset-tags";
 import { FolioError } from "./errors";
 import type { ResponseFilter } from "./forms";
@@ -1086,6 +1087,24 @@ export const SERVED_CONTENT_TYPES: ReadonlySet<string> = new Set([
  * above already carry, not a new one.
  */
 export const SANDBOXED_CONTENT_TYPES: ReadonlySet<string> = new Set(["image/svg+xml"]);
+
+/**
+ * Types **transformed but never served inline**: the mirror image of
+ * `SANDBOXED_CONTENT_TYPES`. HEIC is what an iPhone's camera writes. The Images
+ * binding decodes it, but of the browsers only Safari does, so a variant is an
+ * ordinary WebP or JPEG and the original is a download.
+ */
+export const TRANSFORM_ONLY_CONTENT_TYPES: ReadonlySet<string> = new Set([HEIC_CONTENT_TYPE]);
+
+/** Every type the Images binding is handed. */
+export function isTransformableContentType(type: string): boolean {
+  return SERVED_CONTENT_TYPES.has(type) || TRANSFORM_ONLY_CONTENT_TYPES.has(type);
+}
+
+/** Every type an upload may be stored as, and served under, besides the download type. */
+export function isStoredContentType(type: string): boolean {
+  return isInlineContentType(type) || TRANSFORM_ONLY_CONTENT_TYPES.has(type);
+}
 
 /** Every type this route will send with `content-disposition: inline`. */
 export function isInlineContentType(type: string): boolean {

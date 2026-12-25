@@ -374,6 +374,13 @@
       "rollback": "safe",
       "migrations": [],
       "headings": []
+    },
+    {
+      "version": "1.9.3",
+      "date": "2026-12-25",
+      "rollback": "safe",
+      "migrations": [],
+      "headings": []
     }
   ]
 }

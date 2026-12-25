@@ -124,6 +124,9 @@ export function asLink(value: unknown): LinkValue | null {
   return null;
 }
 
+/** An iPhone photo: an image Folio can transform, which only Safari can display as it is. */
+export const HEIC_CONTENT_TYPE = "image/heic";
+
 const IMAGE_EXT = /\.(avif|gif|jpe?g|png|svg|webp)$/i;
 
 /**

@@ -13,7 +13,7 @@
  */
 import { NO_STORE } from "../core/cache-tags";
 import type { Json } from "../core/doc";
-import type { AssetValue } from "../core/values";
+import { type AssetValue, HEIC_CONTENT_TYPE } from "../core/values";
 import type { AssetTransform } from "../core/resolve";
 import { FolioError } from "./errors";
 import { LIKE_ESCAPE, likePattern } from "./like";
@@ -21,7 +21,8 @@ import {
   DOWNLOAD_CONTENT_TYPE,
   formatLimit,
   isInlineContentType,
-  SERVED_CONTENT_TYPES,
+  isStoredContentType,
+  isTransformableContentType,
 } from "./validate";
 import { type AssetFilter, type AssetSort, DEFAULT_ASSET_SORT } from "../core/assets";
 import { folderSiteOf, subtreeWhere } from "./asset-folders";
@@ -694,7 +695,7 @@ export async function uploadAsset(
   // known signature fall back to the download type, same as an explicit
   // mismatch would.
   const sniffed = sniffContentType(view);
-  const contentType = sniffed && isInlineContentType(sniffed) ? sniffed : DOWNLOAD_CONTENT_TYPE;
+  const contentType = sniffed && isStoredContentType(sniffed) ? sniffed : DOWNLOAD_CONTENT_TYPE;
   const dims = imageSize(view);
 
   // R2 first: the alternative (row first) can leave a library entry pointing at
@@ -1151,11 +1152,11 @@ export async function serveAsset(
   if (!object) throw new FolioError("not_found", "No such asset");
 
   // Second gate on the same allowlists the upload applies (validate.ts): only
-  // the types this route is willing to serve inline are echoed back, so an
+  // the types an upload can be stored under are echoed back, so an
   // object written by anything other than `uploadAsset` — or before those
   // allowlists existed — downloads rather than rendering as HTML on this origin.
   const stored = object.httpMetadata?.contentType ?? "";
-  const contentType = isInlineContentType(stored) ? stored : DOWNLOAD_CONTENT_TYPE;
+  const contentType = isStoredContentType(stored) ? stored : DOWNLOAD_CONTENT_TYPE;
 
   const wantsTransform = Boolean(transform.width || transform.height || transform.format);
   // A transform only ever runs for a GET: the Cache API can only ever hold a
@@ -1165,7 +1166,7 @@ export async function serveAsset(
   // request is what used to throw and get logged as a transform *failure* for a
   // transform that had, in fact, just succeeded.
   //
-  // `SERVED_CONTENT_TYPES` rather than "not a download": a sandboxed type is
+  // `isTransformableContentType` rather than "not a download": a sandboxed type is
   // served inline but never transformed. For SVG that is both pointless (vector
   // — `srcFor({ width })` on one is a no-op by nature) and unwanted (the Images
   // binding has no business decoding attacker-supplied XML), so it takes the
@@ -1173,7 +1174,7 @@ export async function serveAsset(
   const canTransform =
     Boolean(images) &&
     wantsTransform &&
-    SERVED_CONTENT_TYPES.has(contentType) &&
+    isTransformableContentType(contentType) &&
     request.method === "GET";
 
   if (!canTransform) {
@@ -1183,7 +1184,7 @@ export async function serveAsset(
     // request that *did* ask for a transform but isn't getting one right now
     // (no Images binding configured, or a non-GET method choosing not to spend
     // one) is a degraded response and must not be.
-    const stable = !wantsTransform || !SERVED_CONTENT_TYPES.has(contentType);
+    const stable = !wantsTransform || !isTransformableContentType(contentType);
     return new Response(object.body, {
       headers: {
         ...serveHeaders(mode === "private" ? NO_STORE : stable ? IMMUTABLE : DEGRADED, contentType),
@@ -1344,10 +1345,11 @@ const ascii4 = (bytes: Uint8Array, offset: number): string =>
 
 /**
  * The upload's real content type, off its own magic bytes. Covers exactly the
- * types validate.ts is willing to serve inline: `SERVED_CONTENT_TYPES` — the
+ * types validate.ts is willing to store: `SERVED_CONTENT_TYPES` — the
  * formats `imageSize` already reads (png, jpeg, gif, webp) plus avif, cheap to
- * add since its signature is a fixed 12-byte `ftyp` box — and
- * `SANDBOXED_CONTENT_TYPES`, which is SVG. Returns `undefined` for anything
+ * add since its signature is a fixed 12-byte `ftyp` box — plus
+ * `SANDBOXED_CONTENT_TYPES`, which is SVG, and `TRANSFORM_ONLY_CONTENT_TYPES`,
+ * which is HEIC. Returns `undefined` for anything
  * else, which `uploadAsset` stores as `DOWNLOAD_CONTENT_TYPE`.
  *
  * Every signature below checks its *full* length rather than a short, cheaper
@@ -1391,8 +1393,28 @@ export function sniffContentType(bytes: Uint8Array): string | undefined {
   if (bytes.length >= 12 && ascii4(bytes, 4) === "ftyp" && ascii4(bytes, 8) === "avif") {
     return "image/avif";
   }
+  if (isHeic(bytes)) return HEIC_CONTENT_TYPE;
   if (sniffSvg(bytes)) return "image/svg+xml";
   return undefined;
+}
+
+/** The still-image HEVC brands. */
+const HEIC_BRANDS: ReadonlySet<string> = new Set(["heic", "heix", "heim", "heis"]);
+
+/**
+ * An `ftyp` box naming a HEIC brand, as its major brand or, under the generic
+ * `mif1` (which AVIF files use too), among its compatible ones.
+ */
+function isHeic(bytes: Uint8Array): boolean {
+  if (bytes.length < 12 || ascii4(bytes, 4) !== "ftyp") return false;
+  const major = ascii4(bytes, 8);
+  if (major !== "mif1") return HEIC_BRANDS.has(major);
+  const size = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
+  // Compatible brands follow the 4-byte minor version, to the end of the box.
+  for (let o = 16; o + 4 <= Math.min(size, bytes.length); o += 4) {
+    if (HEIC_BRANDS.has(ascii4(bytes, o))) return true;
+  }
+  return false;
 }
 
 /**

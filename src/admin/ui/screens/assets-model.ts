@@ -614,7 +614,8 @@ export function extensionOf(filename: string): string {
  * An SVG that *did* pass the sniff is stored as `image/svg+xml`, served inline
  * behind the sandbox CSP, and renders here — which is why this stayed a prefix
  * test rather than becoming a set membership check against `SERVED_CONTENT_TYPES`
- * when SVG was added.
+ * when SVG was added. A HEIC renders for the same reason: `thumbUrl` always asks for a
+ * WebP, and the transform route converts it.
  */
 export function isRenderableImage(row: Pick<AssetRow, "contentType">): boolean {
   return row.contentType.startsWith("image/");

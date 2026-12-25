@@ -33,6 +33,7 @@ import {
   asAssets,
   asLink,
   asStoryIds,
+  HEIC_CONTENT_TYPE,
   isImageAsset,
   isSafeHref,
   type AssetValue,
@@ -304,7 +305,7 @@ export interface AssetTransform {
 
 /** What an `asset` field hands to `render`. */
 export interface ResolvedAsset extends AssetValue {
-  /** The original, unresized. */
+  /** The original, unresized; for a HEIC file, a full-size JPEG of it, which browsers can show. */
   src: string;
   /** `object-position` for the focal point, or `50% 50%` when none is set. */
   objectPosition: string;
@@ -343,7 +344,10 @@ export function resolveAssets(value: Json | undefined, resolution: Resolution): 
 const encodeKey = (key: string) => key.split("/").map(encodeURIComponent).join("/");
 
 function decorateAsset(asset: AssetValue, resolution: Resolution): ResolvedAsset {
-  const src = asset.key ? `${resolution.assetBase}/${encodeKey(asset.key)}` : asset.url!;
+  const original = asset.key ? `${resolution.assetBase}/${encodeKey(asset.key)}` : asset.url!;
+  // Only Safari displays a HEIC, so a block that renders a bare `src` needs a conversion.
+  const src =
+    asset.key && asset.contentType === HEIC_CONTENT_TYPE ? `${original}?f=jpeg` : original;
   const focal = asset.focal;
   const gated = resolution.gatedAssets;
   const access =
@@ -366,7 +370,7 @@ function decorateAsset(asset: AssetValue, resolution: Resolution): ResolvedAsset
       // Cropping to a new aspect ratio has to know what to keep in frame.
       if (focal && (t.width || t.height)) p.set("fp", `${round(focal.x)},${round(focal.y)}`);
       const query = p.toString();
-      return query ? `${src}?${query}` : src;
+      return query ? `${original}?${query}` : src;
     },
   };
 }

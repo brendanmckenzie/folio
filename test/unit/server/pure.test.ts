@@ -399,11 +399,24 @@ describe("sniffContentType", () => {
     expect(sniffContentType(avif)).toBe("image/avif");
   });
 
-  it("does not mistake another ftyp brand for AVIF", () => {
-    const heic = new Uint8Array([
-      0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
-    ]);
-    expect(sniffContentType(heic)).toBeUndefined();
+  const ftyp = (major: string, ...compatible: string[]) => {
+    const bytes = new TextEncoder().encode(`\0\0\0\0ftyp${major}\0\0\0\0${compatible.join("")}`);
+    bytes[3] = bytes.length;
+    return bytes;
+  };
+
+  it("recognises a HEIC ftyp box, by major brand or under the generic mif1", () => {
+    expect(sniffContentType(ftyp("heic", "mif1", "MiHE", "heic"))).toBe("image/heic");
+    expect(sniffContentType(ftyp("mif1", "miaf", "heic"))).toBe("image/heic");
+  });
+
+  it("does not mistake another ftyp brand for AVIF or HEIC", () => {
+    expect(sniffContentType(ftyp("isom", "mp42"))).toBeUndefined();
+    expect(sniffContentType(ftyp("mif1", "avif"))).toBeUndefined();
+    // A brand past the end of the box is file content, not a brand.
+    const outside = ftyp("mif1", "miaf", "heic");
+    outside[3] = 20;
+    expect(sniffContentType(outside)).toBeUndefined();
   });
 
   it("returns undefined for bytes matching no known signature, including truncated ones", () => {
