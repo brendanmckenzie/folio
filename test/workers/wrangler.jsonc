@@ -8,7 +8,7 @@
   // Relative to this file. Must stay in sync with the `main` passed to
   // cloudflareTest() in vitest.config.ts, which is relative to the project root.
   "main": "./worker.ts",
-  "compatibility_date": "2026-07-27",
+  "compatibility_date": "2026-12-22",
   "compatibility_flags": ["nodejs_compat"],
   "d1_databases": [
     {

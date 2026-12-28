@@ -959,7 +959,7 @@ surface at all.
 ```jsonc
 {
   "main": "./src/index.tsx",
-  "compatibility_date": "2026-07-27",
+  "compatibility_date": "2026-12-22",
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "binding": "ASSETS" },
 
